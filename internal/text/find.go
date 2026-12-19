@@ -65,7 +65,16 @@ func (fs Folded) Find(pat string) []Span {
 	if pat == "" {
 		return nil
 	}
-	fp := Fold(pat).text
+	return fs.FindFolded(Fold(pat).text)
+}
+
+// FindFolded is Find for a pattern that is already folded as Fold folds it,
+// which turns ASCII letters to upper case, so a constant pattern costs
+// nothing to prepare.
+func (fs Folded) FindFolded(fp string) []Span {
+	if fp == "" {
+		return nil
+	}
 	var out []Span
 	for at := 0; ; {
 		i := strings.Index(fs.text[at:], fp)

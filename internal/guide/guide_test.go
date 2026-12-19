@@ -19,6 +19,9 @@ func TestEveryChannelHasAGuideWithContrastPairs(t *testing.T) {
 		if !strings.Contains(g, "| Keep | Correct |") || strings.Count(g, "\n| ") < 4 {
 			t.Errorf("guide %s has no keep/correct table with at least three rows", ch)
 		}
+		if !strings.Contains(g, "## Line of thought") {
+			t.Errorf("guide %s lacks the shared line-of-thought guide", ch)
+		}
 	}
 	if _, err := For("email"); err == nil {
 		t.Error("For(email) = nil error, want an error")

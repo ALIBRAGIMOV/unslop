@@ -164,7 +164,7 @@ The model decides what reads well. The binary decides what can be checked by rul
 | --- | --- | --- |
 | A required term, an excluded string, the word limit, code or a link target | **block** (exit 2) | Restore it, or resolve the conflict with you |
 | Amounts, units, dates, scope, qualifiers, claim strength, quotations, conditions, negation, owner, recipient | **review** (exit 1) | Match it to the source; a harmless equivalent may stand |
-| A stock phrase the draft added ("thrilled to announce") | **note** | Edit only if it helps; style is never evidence of who wrote it |
+| What the draft added that is hard to follow: a stock phrase ("thrilled to announce"), a new chain of labels ("notice → automate → consolidate"), a third caveat | **note** | Reread it as the reader and edit only if it helps; style is never evidence of who wrote it |
 | A claim that looks accurate but draws an unsupported conclusion | not mechanical | The host checks causation, role and scope on every pass |
 
 ## Commands
@@ -257,10 +257,13 @@ unslop was shaped by reading those skills' prompts, scripts and tests. It takes 
 
 It deliberately does not adopt blanket rules such as "remove all adverbs", "never use the passive" or "no em dashes". Strunk himself calls the passive "frequently convenient and sometimes necessary", and "approximately" can carry the precision a claim depends on. One of those projects compared 629 human and model articles and found that passive voice and even sentence length do not separate the two, and that people ask more questions in their text than models do. Pattern rules also misfire on second-language writers, so unslop only notes stock phrases a draft *adds*, never ones already in your text, and it never scores how "human" a text is. Its main difference is the binary: the other skills ask the model to remember the facts, and unslop checks them.
 
+The skill also carries a writing method taken from writing research instead of from lists of AI habits: answer the question first, put what the reader already knows before what is new, keep the reader's names for things, link sentences only where the link is real, and say once how sure you are. It draws on Minto's *Pyramid Principle*, Williams's *Style*, Gopen and Swan's "The Science of Scientific Writing", Pinker's *The Sense of Style* and plain-language standards. `unslop brief` returns the method with its sources and examples.
+
 ## Limits
 
 - The binary checks mechanics. Causation ("after" becoming "because"), subtle shifts in role, and missing essentials need the host's reading on every pass, even when the result is clear.
 - An added fact with no number or date in it ("under colonial rule") passes unseen. So does a change inside a heavy compression, where several sentences become one short line that shares too few words with any of them.
+- The line-of-thought notes see three patterns only: a new chain of labels, a pile of caveats and stock contrast lines. Whether the logic holds is the host's job.
 - Claim strength and quotations are word-level checks: a list of evidence and reporting verbs, and double-quoted passages of three words or more. A strengthening that uses other words passes unseen.
 - A skill cannot force a model to use a tool. In chat this is best effort; in a file or CI workflow, run `unslop check` on the final bytes yourself.
 - The cues are English. Other languages get the structural checks (locks, links, code, units, invisible characters) only.

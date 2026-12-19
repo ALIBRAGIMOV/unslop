@@ -1,6 +1,6 @@
 name: release
 
-# Pushing a tag such as v0.6.0 attaches prebuilt binaries to a GitHub
+# Pushing a tag such as v0.7.0 attaches prebuilt binaries to a GitHub
 # release, for people who do not have Go installed.
 on:
   push:

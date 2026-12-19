@@ -34,6 +34,24 @@ call unslop brief with the check fields except candidate. Use plain verbs, the
 writer's register and specific facts. Leave casual text casual: fragments, slang
 and lower case are the writer's voice.
 
+When you draft or explain, write one line of thought that the reader can follow
+without your context. unslop brief gives the sources and examples.
+- Answer the reader's real question first, in their words. If why it matters
+  is not obvious, say that next.
+- Let each sentence answer the question the one before raises. Start it with
+  something the reader already has, and put the new part at the end.
+- Write "so", "because" or "that's why" only when the link is real. Where the
+  reader would have to guess a link, add the missing step.
+- Keep one name for each thing, the reader's name. Do not coin labels, stages
+  or frameworks; explain a new term the first time you use it.
+- The reader has not seen your files, tools or reasoning: give the steps they
+  need to understand and act, and skip the path you took.
+- Put reasoning in sentences. Use a list for parallel items, such as steps.
+- Say what you think and how sure you are once, where it matters.
+- Give a text one job. A side topic gets one line at the end, or nothing.
+- Reread as the reader: does it do what they asked, fit what they know, and
+  hang together?
+
 Run unslop check on every finished draft, edit, sample answer and cleaned output.
 Pass the request as JSON on stdin from a file, never as text in a command:
 create .unslop-request.json in the working directory with your file-writing
@@ -48,6 +66,8 @@ Read the result even on a nonzero exit: 0 clear, 1 review, 2 block, 3 error.
 If truncated is true, rerun with --offset to read every page.
 Check each claim against the source, then check for missing essentials. Do this
 even on clear. Resolve each review with evidence; a harmless equivalent may stand.
+A note asks you to reread that passage as the reader; change it only if it is
+hard to follow.
 A block, an error, a missing binary or an unread page prevents delivery.
 If the binary is missing, say so and give the install command:
 go install github.com/ALIBRAGIMOV/unslop/cmd/unslop@latest

@@ -11,13 +11,18 @@ import (
 //go:embed guides/*.md
 var guides embed.FS
 
-// For returns the guide for a channel.
+// For returns the guide for a channel, followed by the line-of-thought
+// guide every channel shares.
 func For(ch protocol.Channel) (string, error) {
 	b, err := guides.ReadFile("guides/" + string(ch) + ".md")
 	if err != nil {
 		return "", fmt.Errorf("no guide for channel %q: %w", ch, err)
 	}
-	return string(b), nil
+	shared, err := guides.ReadFile("guides/thought.md")
+	if err != nil {
+		return "", fmt.Errorf("reading the shared guide: %w", err)
+	}
+	return string(b) + "\n" + string(shared), nil
 }
 
 // Example returns a minimal request that passes check, in the caller's

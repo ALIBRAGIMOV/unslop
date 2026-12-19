@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ALIBRAGIMOV/unslop/internal/protocol"
+	"github.com/ALIBRAGIMOV/unslop/internal/text"
 )
 
 func request(mode protocol.Mode, src, cand string) protocol.Request {
@@ -520,5 +521,64 @@ func BenchmarkCheckLarge(b *testing.B) {
 	b.SetBytes(int64(len(src) + len(cand)))
 	for b.Loop() {
 		Check(r)
+	}
+}
+
+// The line-of-thought notes come from a reply its reader could not follow:
+// an arrow chain of stages nobody asked for, contrast lines and caveat
+// after caveat. Notes never change the status.
+func TestCheckLineOfThought(t *testing.T) {
+	cases := []struct {
+		name      string
+		src, cand string
+		want      []string
+	}{
+		{"new arrow chain", "A teacher and a brain scientist give three stages.", "Together they give three stages: **notice → automate → consolidate**.",
+			[]string{"frame_added:c:notice → automate → consolidate"}},
+		{"ascii arrows", "Fix the reply.", "Plan -> draft -> check, then send.", []string{"frame_added:c:Plan -> draft -> check"}},
+		{"chain from the source", "The flow is notice -> automate -> consolidate.", "It runs notice → automate → consolidate.", nil},
+		{"one replacement arrow", "Use the adverb.", `Change "happy" → "happily".`, nil},
+		{"two separate pairs", "Swap words.", "Swap big → large, small → tiny.", nil},
+		{"three new caveats", "Sleep helps memory.", "Sleep helps. One caveat: a later study disagreed. That said, it is cheap, though the effect is small.",
+			[]string{"caveat_pile:c:though the"}},
+		{"two caveats", "Sleep helps memory.", "Sleep helps. One caveat: a later study disagreed. That said, it is cheap.", nil},
+		{"caveats from the source", "Results are mixed. That said, it is cheap. One caveat: it is small.", "Results are mixed. That said, it is cheap. One caveat: it is small.", nil},
+		{"although counts once", "Rest helps.", "Rest helps, although the effect is small. To be fair, it is cheap.", nil},
+		{"feels like contrast", "Repeat the same talk.", "Repeating feels like cheating, but it's the mechanism.",
+			[]string{"stock_phrase:c:feels like cheating, but it's"}},
+		{"isn't contrast", "Plan the reply.", "This isn't a style problem, it's a planning problem.",
+			[]string{"stock_phrase:c:This isn't a style problem, it's"}},
+		{"not just contrast", "It is not just faster; it is cheaper too.", "It is not just faster, but cheaper.", []string{"stock_phrase:c:not just faster, but"}},
+		{"contrast from the source", "It isn't a bug, it's a feature.", "It isn't a bug, it's a feature.", nil},
+		{"plain negation", "The shop is not open.", "It is not open.", nil},
+	}
+	for _, c := range cases {
+		r := request(protocol.ModeDraft, c.src, c.cand)
+		fs := Check(r)
+		if got := summary(r, fs); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check(%q) = %q, want %q", c.name, c.cand, got, c.want)
+		}
+		if st := protocol.StatusOf(fs); st != protocol.StatusClear {
+			t.Errorf("%s: status %s, want clear: notes never ask for review", c.name, st)
+		}
+	}
+}
+
+func TestArrowChainsInMarkdown(t *testing.T) {
+	r := protocol.Request{Mode: protocol.ModeDraft, Channel: protocol.ChannelMessage, Format: protocol.FormatMarkdown,
+		Source: "Run `a -> b -> c`.", Candidate: "Run `a -> b -> c` in code.\n\n| Stage | Flow |\n| --- | --- |\n| Hot path | Ears → Judge → Gate |\n"}
+	want := []string{"frame_added:c:Ears → Judge → Gate"}
+	if got := summary(r, Check(r)); !slices.Equal(got, want) {
+		t.Errorf("Check(markdown) = %q, want %q: code is not prose, a table cell is", got, want)
+	}
+}
+
+// caveats searches with FindFolded, so every marker must be spelled the way
+// text.Fold spells it.
+func TestCaveatMarkersAreFolded(t *testing.T) {
+	for m := range strings.SplitSeq(caveatMarkers, "|") {
+		if got := text.Fold("x " + strings.ToLower(m) + " y").FindFolded(m); len(got) != 1 {
+			t.Errorf("Fold(%q).FindFolded(%q) found %d matches, want 1: the marker is not in folded form", strings.ToLower(m), m, len(got))
+		}
 	}
 }

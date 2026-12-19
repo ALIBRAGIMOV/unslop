@@ -24,9 +24,8 @@ const (
 		"incredible journey|humbled and honored|without further ado|at the end of the day"
 )
 
-func stock(source, candProse string) []protocol.Finding {
+func stock(src, cand text.Folded, candProse string) []protocol.Finding {
 	var out []protocol.Finding
-	src, cand := text.Fold(source), text.Fold(candProse)
 	start := len(candProse) - len(strings.TrimLeft(candProse, " \t\r\n\"'“"))
 	for p := range strings.SplitSeq(stockOpenings, "|") {
 		for _, sp := range findPhrase(cand, p) {
@@ -45,8 +44,35 @@ func stock(source, candProse string) []protocol.Finding {
 				"A stock phrase. Keep it only if it says something specific here."))
 		}
 	}
+	if !contrastCue(cand) {
+		return out
+	}
+	for _, m := range stockContrast.FindAllStringIndex(candProse, -1) {
+		if len(src.Find(candProse[m[0]:m[1]])) > 0 {
+			continue
+		}
+		out = append(out, note("stock_phrase", text.Span{Start: m[0], End: m[1]},
+			"A stock contrast line. Say the point plainly unless the contrast does real work here."))
+	}
 	return out
 }
+
+// contrastCue reports whether s holds a word that every stock contrast line
+// needs, so the slower pattern runs only where it can match.
+func contrastCue(s text.Folded) bool {
+	for _, w := range []string{"JUST", "NOT", "N'T", "N’T", "LIKE"} {
+		if len(s.FindFolded(w)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// stockContrast matches contrast lines that sound like insight and say
+// little: "not just X, but Y", "it isn't X, it's Y", "feels like X, but it's Y".
+var stockContrast = regexp.MustCompile(`(?i)\bnot just\b[^.!?\n]{1,60}?,?\s+(?:but|it['’]s|it is)\b|` +
+	`\b(?:it|this|that)\s+(?:isn['’]t|is not|wasn['’]t|was not)\b[^.,;!?\n]{1,40}[,;]\s*(?:it['’]s|it is|it was)\b|` +
+	`\bfeels?\s+like\b[^.!?\n]{1,40},\s*but\s+(?:it['’]s|it is)\b`)
 
 // findPhrase matches case-insensitively, with either apostrophe.
 func findPhrase(s text.Folded, phrase string) []text.Span {

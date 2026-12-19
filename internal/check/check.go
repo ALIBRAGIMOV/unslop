@@ -12,7 +12,8 @@ import (
 
 // Check returns every finding for r, sorted. Clean mode replays the edits;
 // the other modes compare locks, structure, times, amounts, sentence cues,
-// ownership, quotations, invisible characters and stock phrases.
+// ownership, quotations and invisible characters, and note stock phrases,
+// new chains of labels and piles of caveats.
 func Check(r protocol.Request) []protocol.Finding {
 	if r.Mode == protocol.ModeClean {
 		fs := clean.Check(r)
@@ -33,7 +34,10 @@ func Check(r protocol.Request) []protocol.Finding {
 	fine = append(fine, compareClaims(claims(src.Prose), claims(cand.Prose))...)
 	fine = append(fine, newRecipients(r.Source, candSents)...)
 	fine = append(fine, hiddenChars(r.Source, r.Candidate)...)
-	fine = append(fine, stock(r.Source, cand.Prose)...)
+	srcFold, candFold := text.Fold(r.Source), text.Fold(cand.Prose)
+	fine = append(fine, stock(srcFold, candFold, cand.Prose)...)
+	fine = append(fine, caveats(srcFold, candFold, cand.Prose)...)
+	fine = append(fine, frames(r.Source, cand.Prose)...)
 	fine = append(fine, placeholders(r.Source, cand.Prose)...)
 	fine = append(fine, quotes(r.Source, r.Candidate, cand.Prose)...)
 

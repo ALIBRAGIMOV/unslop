@@ -234,3 +234,16 @@ func TestScript(t *testing.T) {
 		}
 	}
 }
+
+func TestFindFolded(t *testing.T) {
+	f := Fold("Hello, hello.")
+	if got, want := f.FindFolded("HELLO"), []Span{{0, 5}, {7, 12}}; !slices.Equal(got, want) {
+		t.Errorf("FindFolded(HELLO) = %v, want %v", got, want)
+	}
+	if got := f.FindFolded("hello"); got != nil {
+		t.Errorf("FindFolded(hello) = %v, want nil: the pattern must already be folded", got)
+	}
+	if got := f.FindFolded(""); got != nil {
+		t.Errorf("FindFolded(\"\") = %v, want nil", got)
+	}
+}
