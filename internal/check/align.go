@@ -442,13 +442,31 @@ func allDiffer(k cue, s sentence, cand []sentence, merged [][]*sentence, best []
 	return true
 }
 
+// wordIn reports whether source holds w as a whole word, in the same case.
+// Only letters and digits continue a word, so "_Sam_" holds Sam.
+func wordIn(source, w string) bool {
+	for at := 0; ; {
+		i := strings.Index(source[at:], w)
+		if i < 0 {
+			return false
+		}
+		start, end := at+i, at+i+len(w)
+		before, _ := utf8.DecodeLastRuneInString(source[:start])
+		after, _ := utf8.DecodeRuneInString(source[end:])
+		if (start == 0 || !alnum(before)) && (end == len(source) || !alnum(after)) {
+			return true
+		}
+		at = start + 1
+	}
+}
+
 // newRecipients reports names the candidate addresses that the source never
 // mentions, in sentences that did not align.
 func newRecipients(source string, cand []sentence) []protocol.Finding {
 	var out []protocol.Finding
 	for _, c := range cand {
 		for _, r := range c.recips {
-			if len(text.FindTerm(source, r.Text)) == 0 {
+			if !wordIn(source, r.Text) {
 				out = append(out, *review("recipient_changed", protocol.SideCandidate, r.Span,
 					"This name is not in the source. Check who the message is for."))
 			}

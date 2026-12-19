@@ -3,6 +3,7 @@ package check
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ALIBRAGIMOV/unslop/internal/protocol"
@@ -22,8 +23,12 @@ const minAdded = 5
 // added reports candidate sentences whose content is mostly absent from the
 // source, and names the source never mentions.
 func added(source string, srcFold text.Folded, src, cand []sentence, candProse string) []protocol.Finding {
+	if source == candProse {
+		return nil // an unchanged text adds nothing
+	}
 	var out []protocol.Finding
 	var known []string // every source content stem, sorted; built on first use
+	names := nameIndex{source: source, fold: srcFold}
 	for i := range cand {
 		c := &cand[i]
 		if len(c.content) >= minAdded {
@@ -36,7 +41,7 @@ func added(source string, srcFold text.Folded, src, cand []sentence, candProse s
 				continue // the sentence is one review; its names are part of it
 			}
 		}
-		out = append(out, addedNames(source, srcFold, c, candProse)...)
+		out = append(out, names.added(c, candProse)...)
 	}
 	return out
 }
@@ -105,15 +110,22 @@ func english(w string) bool {
 	return true
 }
 
-// addedNames reports the names in c that the source never mentions. A line
-// in title case, such as a heading, holds no names.
-func addedNames(source string, srcFold text.Folded, c *sentence, candProse string) []protocol.Finding {
+// nameIndex answers whether the source has a name, remembering each answer.
+type nameIndex struct {
+	source string
+	fold   text.Folded
+	seen   map[string]bool
+}
+
+// added reports the names in c that the source never mentions. A line in
+// title case, such as a heading, holds no names.
+func (x *nameIndex) added(c *sentence, candProse string) []protocol.Finding {
 	if len(c.names) == 0 || (len(c.names) > 1 && c.lower == 0 && !strings.ContainsAny(candProse[c.span.End-1:c.span.End], ".!?")) {
 		return nil
 	}
 	var out []protocol.Finding
 	for _, n := range c.names {
-		if nameInSource(source, srcFold, n.Text) {
+		if x.has(n.Text) {
 			continue
 		}
 		if k := len(out) - 1; k >= 0 && strings.TrimSpace(candProse[out[k].End:n.Span.Start]) == "" {
@@ -126,18 +138,40 @@ func addedNames(source string, srcFold text.Folded, c *sentence, candProse strin
 	return out
 }
 
+// has looks a name up once. Past maxNames different names it answers yes:
+// the text is not prose, and a review for each would help no one.
+func (x *nameIndex) has(name string) bool {
+	if in, ok := x.seen[name]; ok {
+		return in
+	}
+	if len(x.seen) >= maxNames {
+		return true
+	}
+	if x.seen == nil {
+		x.seen = map[string]bool{}
+	}
+	in := nameInSource(x.source, x.fold, name)
+	x.seen[name] = in
+	return in
+}
+
 // nameInSource reports whether a word of the source starts like name, in
 // any case. A short name must match a whole word, so "Go" is not found
 // inside "Google". A name that starts with a whole source word is a form of
 // it, as MacBook is of Mac; this also keeps the substring meaning of the
 // keep lock, under which "Google" still holds a kept "Go".
 func nameInSource(source string, srcFold text.Folded, name string) bool {
+	if sourceWord(source, srcFold, name, true) {
+		return true // the same word, whatever its hyphens or apostrophes
+	}
 	name = strings.TrimSuffix(strings.ReplaceAll(name, "’", "'"), "'s")
-	name, _, _ = strings.Cut(name, "-") // "Boulder-based" names Boulder
+	if head, _, _ := strings.Cut(name, "-"); len(head) > 1 {
+		name = head // "Boulder-based" names Boulder
+	}
 	if len(name) >= 5 && sourceWord(source, srcFold, name[:sharedStart(len(name))], false) {
 		return true
 	}
-	for n := len(name); n >= 2; n-- {
+	for n := min(len(name), maxNameStart); n >= min(2, len(name)) && n > 0; n-- {
 		if sourceWord(source, srcFold, name[:n], true) {
 			return true
 		}
@@ -145,18 +179,29 @@ func nameInSource(source string, srcFold text.Folded, name string) bool {
 	return false
 }
 
+// maxNameStart bounds how long a source word a name is tested against, and
+// maxNames how many different names one check looks up, so a text made of
+// thousands of unknown names costs no more than a long ordinary one.
+const (
+	maxNameStart = 12
+	maxNames     = 128
+)
+
 // sourceWord reports whether the source has w at the start of a word, or,
-// when whole is set, as a whole word.
+// when whole is set, as a whole word. Only letters and digits continue a
+// word here, so "_Sam_" and "Sam's" both hold the word Sam.
 func sourceWord(source string, srcFold text.Folded, w string, whole bool) bool {
 	for _, sp := range srcFold.Find(w) {
 		before, _ := utf8.DecodeLastRuneInString(source[:sp.Start])
 		after, _ := utf8.DecodeRuneInString(source[sp.End:])
-		if (sp.Start == 0 || !text.IsWordRune(before)) && (!whole || sp.End == len(source) || !text.IsWordRune(after)) {
+		if (sp.Start == 0 || !alnum(before)) && (!whole || sp.End == len(source) || !alnum(after)) {
 			return true
 		}
 	}
 	return false
 }
+
+func alnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) }
 
 // properNoun reports a capitalised word inside a clause: not the first word
 // of a sentence, a quotation, a bracket or the part after a colon.

@@ -717,3 +717,46 @@ func TestCheckHostAnswers(t *testing.T) {
 		}
 	}
 }
+
+// An unchanged text adds nothing, and a text with one new sentence adds only
+// that sentence, whatever its names look like. The fuzz target found the
+// first case: a name cut down to one letter was never looked up.
+func TestAddedNamesSurviveMarkup(t *testing.T) {
+	texts := []string{
+		"See the A-Z list and the X-1 jet.",
+		"We met at the Q's office, then at O'Brien's.",
+		"Thanks to _Sam_ and __Lee__ for the help.",
+		"Run `Redis` first. Then Redis starts.",
+		"Read [the Guide](https://ex.org/Guide) and ask Mr. T-1000.",
+	}
+	for _, s := range texts {
+		for _, markdown := range []bool{false, true} {
+			r := request(protocol.ModeEdit, s, s)
+			if markdown {
+				r.Format = protocol.FormatMarkdown
+			}
+			if got := summary(r, Check(r)); len(got) != 0 {
+				t.Errorf("unchanged %q (markdown %v): Check = %q, want none", s, markdown, got)
+			}
+			r.Candidate = s + " It also works."
+			for _, f := range Check(r) {
+				if f.Code == "name_added" || f.Code == "content_added" {
+					t.Errorf("%q plus a plain sentence (markdown %v): got %s at [%d,%d), want no added name or content", s, markdown, f.Code, f.Start, f.End)
+				}
+			}
+		}
+	}
+}
+
+// A text made of unknown names must not cost more than a long ordinary one.
+func BenchmarkCheckManyNames(b *testing.B) {
+	var sb strings.Builder
+	for i := range 4000 {
+		fmt.Fprintf(&sb, "we met Zq%dx and Vr%dy there. ", i, i)
+	}
+	r := request(protocol.ModeDraft, strings.Repeat("The team shipped the billing migration. ", 800), sb.String())
+	b.SetBytes(int64(len(r.Source) + len(r.Candidate)))
+	for b.Loop() {
+		Check(r)
+	}
+}
