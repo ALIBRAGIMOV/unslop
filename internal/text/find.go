@@ -122,3 +122,33 @@ func WordStarts(s string) []int {
 	}
 	return starts
 }
+
+// Quotes returns the text inside paired double quotes, straight or curly,
+// that open and close on one line.
+func Quotes(s string) []Span {
+	var out []Span
+	at := 0
+	for line := range strings.Lines(s) {
+		out = append(out, quotePairs(line, at, `"`, `"`)...)
+		out = append(out, quotePairs(line, at, "“", "”")...)
+		at += len(line)
+	}
+	return out
+}
+
+func quotePairs(line string, base int, open, closing string) []Span {
+	var out []Span
+	for at := 0; ; {
+		i := strings.Index(line[at:], open)
+		if i < 0 {
+			return out
+		}
+		start := at + i + len(open)
+		j := strings.Index(line[start:], closing)
+		if j < 0 {
+			return out
+		}
+		out = append(out, Span{Start: base + start, End: base + start + j})
+		at = start + j + len(closing)
+	}
+}

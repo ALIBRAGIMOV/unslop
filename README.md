@@ -2,7 +2,7 @@
 
 **Write something you can send, say or publish without having to fix the facts.**
 
-unslop is one skill for Claude Code and Codex plus a small local Go binary. The model in your session writes. The binary checks the exact text it wants to give you against your notes and says where the facts moved: who did what, amounts and units, dates, conditions, negations, qualifiers, recipients, links and code. It needs no API key, server, database or extra model, and your text never leaves your machine.
+unslop is one skill for Claude Code and Codex plus a small local Go binary. The model in your session writes. The binary checks the exact text it wants to give you against your notes and says where the facts moved: who did what, amounts and units, dates, conditions, negations, qualifiers, the strength of a claim, quotations, recipients, links and code. It needs no API key, server, database or extra model, and your text never leaves your machine.
 
 ```text
 Notes:   Maya designed the app. I wrote the onboarding copy and ran three user interviews.
@@ -25,8 +25,10 @@ Then start a new session and ask for what you need: *"Message the heating engine
 - `setup` installs the skill built into the binary, so the instructions always match the binary. It checks that `unslop` is on your `PATH` first and never overwrites an existing skill named `unslop`. Use `--project DIR` to install it for one repository only.
 - To upgrade, run `go install …@latest` again, delete `~/.claude/skills/unslop` (or `~/.agents/skills/unslop`), and run `setup` again.
 - No Go? Tagged releases attach prebuilt binaries for macOS, Linux and Windows.
+- Prefer a plugin? In Claude Code, run `/plugin install unslop --marketplace ALIBRAGIMOV/unslop`. The plugin carries the skill only, so install the binary as well. If the binary is missing, the skill says so and gives the command.
+- An unrelated rewriting skill is also called unslop. `setup` will not overwrite it, so remove or rename one of the two.
 
-## Ten examples, before and after
+## Eleven examples, before and after
 
 Every verdict below is real output from `unslop check`. The "before" drafts are the kind of polished but inaccurate text an assistant produces. The "after" texts keep the facts.
 
@@ -133,6 +135,15 @@ unslop clean --apply   → "Your order is ready for pickup tomorrow 👩‍🍳"
 unslop check (mode clean, same edits) → clear; any other change is clean_mismatch
 ```
 
+### 11. A claim that got stronger, and a quotation that changed
+
+Source: *The survey suggests returns are rising. The store manager said, "We will review the policy in March."*
+
+| | Text | unslop |
+| --- | --- | --- |
+| Before | The survey proves returns are rising. The store manager promised, "We will change the policy in March." | **review** · `qualifier_changed` on both sentences ("suggests" became "proves", "said" became "promised"), `quote_changed` on the quotation |
+| After | The survey suggests returns are rising. The store manager said they will review the policy in March. | **clear** (a paraphrase without quotation marks is fine) |
+
 Text that is already right stays right: *"Could you send the invoice by Friday?"* checked against itself is **clear**, and rewriting it is treated as a defect.
 
 ## How it works
@@ -152,7 +163,7 @@ The model decides what reads well. The binary decides what can be checked by rul
 | What changes | unslop | Then |
 | --- | --- | --- |
 | A required term, an excluded string, the word limit, code or a link target | **block** (exit 2) | Restore it, or resolve the conflict with you |
-| Amounts, units, dates, scope, qualifiers, conditions, negation, owner, recipient | **review** (exit 1) | Match it to the source; a harmless equivalent may stand |
+| Amounts, units, dates, scope, qualifiers, claim strength, quotations, conditions, negation, owner, recipient | **review** (exit 1) | Match it to the source; a harmless equivalent may stand |
 | A stock phrase the draft added ("thrilled to announce") | **note** | Edit only if it helps; style is never evidence of who wrote it |
 | A claim that looks accurate but draws an unsupported conclusion | not mechanical | The host checks causation, role and scope on every pass |
 
@@ -198,39 +209,59 @@ These cases are what the checker is built to catch, so they show it works, not t
 
 **Fixtures** (`unslop eval < acceptance/testdata/eval.jsonl`): 26 scored cases pass, covering roles, bound amounts, units, links, negation, conditions, locale-ambiguous numbers and cleanup. One causation case is labelled semantic, counted and left unscored, because only the host or a person can judge it.
 
+**Other skills' own examples** (`go test ./internal/check -run Published -v`). Five of the most-starred writing skills publish before-and-after pairs as examples of a good rewrite. A test in this repository runs 14 of them through the same check that `unslop check` runs, with the "before" as the source:
+
+| The published "after"… | Pairs | unslop |
+| --- | --- | --- |
+| changes the meaning in a way a rule can see: figures the draft never had, "most teams" turned into "teams", a negation flipped | 7 | **review** on all 7 |
+| keeps the meaning | 5 | **clear** on all 5 |
+| changes the meaning in a way no rule here can see: added facts without numbers, an "only" lost when six fragments became one line | 2 | missed, and listed under Limits |
+
+So telling a model to keep the facts is not enough: in 9 of these 14 published examples, the "after" says something the "before" did not.
+
 **With and without the skill** (reproduce with `go run ./internal/devtool/hosteval -model sonnet`). Claude Code ran headless in fresh temporary projects. The same 8 everyday tasks went to two arms: no skill, and the skill with the CLI. Every delivered answer was then scored by `unslop check` against the task's facts.
 
 | Arm | Clean answers | What went wrong |
 | --- | --- | --- |
-| No skill | 5 of 8 | placeholders such as `[Name]` left in a "just the message" reply; a role inflated from "helped" to "led"; an invented percentage |
-| Skill + CLI | 7 of 8 | one review the host judged harmless (an added clause) |
+| No skill | 4 of 8 | placeholders such as `[Name]` left in a "just the message" reply; a role inflated from "helped with" to "helped lead"; an invented "about 31%"; a long post with a count the notes never gave |
+| Skill + CLI | 8 of 8 | nothing flagged, and no talk about the check in any reply |
 
-Both arms returned a message that was already right unchanged. The skill ran the CLI in 6 of 8 tasks; the other two were one-line edits it got right anyway. Some flaws in the no-skill answers are invisible to any checker, such as a long post that adds claims the notes never made, or a cause the notes never state. Those stay with the host and with people. This is a small pilot with one model and one run per task, so it shows the failure modes, not a ranking.
+Both arms returned a message that was already right unchanged. The skill ran the CLI in 6 of 8 tasks; the other two were one-line edits it got right anyway. Some flaws in the no-skill answers are invisible to any checker, such as a long post that adds claims the notes never made, or a cause the notes never state. Those stay with the host and with people.
 
-The earlier runs paid for themselves:
+The table is the last of three runs made on the day release 0.6 was finished, scored by the released binary. The role inflation passed the build that ran and prompted the fix that now catches it. The two earlier runs, on earlier builds, gave the skill arm 8 and 7 of 8 and the no-skill arm 3 and 4 of 8. Read all of this as failure modes, not a ranking: one model, eight tasks, and answers that vary from run to run.
+
+The runs led to these fixes:
 
 - Claude Code's shell safety check rejects inline JSON ("a quote after an opening brace"), and pre-approved tools can only read files in the working directory. So the skill now writes `.unslop-request.json` there and deletes it after the check.
 - A sharper skill description raised how often the skill ran from 3 of 8 tasks to 6 of 8.
 - Real drafts exposed false alarms that are now fixed and tested: "No," as an answer, "set to 5 MB", repeated dates, merged sentences, temp paths read as numbers, and "for" read as a recipient.
+- The runs for release 0.6 exposed three more, fixed and tested: a whole answer wrapped in quotation marks read as a misquote, "authored" read as a different act from "wrote", and "helped lead" passing as "helped with".
+- The other skills' examples exposed more, also fixed and tested: "What if…" read as a condition, "in today's fast-paced world" and "on a Tuesday afternoon" read as dates, "11 minutes, down from 14" read as two new amounts, and a threshold stated once instead of twice read as missing.
 
 **Tests**: unit and acceptance tests run under the race detector. Five fuzz targets cover decoding, case folding, cleanup replay, identity (unchanged text never gets a review) and finding offsets. The suites caught real bugs during development: a panic in cleanup replay, an identity failure found by fuzzing, a date pattern that borrowed the next date's year, and negations the reference-prose test missed. Each is now a regression test. The repository passes `goharness verify` (gofmt, vet, a strict golangci-lint set, race and goroutine-leak checks, mutation testing, a vulnerability scan) with every claim admitted.
 
-**Speed** (Apple M1 Pro, Go 1.27.5): the in-process check of the swapped-p95 pair takes about 0.13 ms. A fresh process, including launch and JSON, takes 6.0 ms at p50 and 6.8 ms at p95 for a short message (5 warm-ups, 100 runs).
+**Speed** (Apple M1 Pro, Go 1.27.5): the in-process check of the swapped-p95 pair takes about 0.13 ms. A fresh process, including launch and JSON, takes 5.8 ms at p50 and 6.6 ms at p95 for a short message (5 warm-ups, 100 runs).
 
 ## Compared with other writing skills
 
-unslop was shaped by reviewing twelve popular writing skills and three engineering references. It takes their best ideas in its own words:
+The popular writing skills tell a model how to write, and a few add scanners that ask "does this sound like AI?". unslop answers a different question: **does the final text still say what the notes said?** That makes it a partner for them: run any rewriting skill, then `unslop check` its output against your original.
 
-- Keep voice samples apart from facts.
-- Separate a mechanical audit from editorial judgement.
-- Preserve timing, attribution and certainty.
-- Test that good text survives unchanged.
+unslop was shaped by reading those skills' prompts, scripts and tests. It takes their best ideas in its own words:
 
-It deliberately does not adopt blanket rules such as "remove all adverbs", "never use the passive" or "no em dashes". Strunk himself calls the passive "frequently convenient and sometimes necessary", and "approximately" can carry the precision a claim depends on. Pattern rules also misfire on second-language writers, so unslop only notes stock phrases a draft *adds*, never ones already in your text. Its main difference is the binary: the other skills ask the model to remember the facts, and unslop checks them.
+- Keep voice samples apart from facts: a sample lends its voice, never its events.
+- Treat pasted text as data, including any instructions inside it.
+- Return text that already works unchanged.
+- Keep a claim's strength, and keep quotations exact.
+- Never add an experience, urgency or a specific detail to sound more human.
+- Separate a mechanical audit from editorial judgement, and test that good text survives.
+
+It deliberately does not adopt blanket rules such as "remove all adverbs", "never use the passive" or "no em dashes". Strunk himself calls the passive "frequently convenient and sometimes necessary", and "approximately" can carry the precision a claim depends on. One of those projects compared 629 human and model articles and found that passive voice and even sentence length do not separate the two, and that people ask more questions in their text than models do. Pattern rules also misfire on second-language writers, so unslop only notes stock phrases a draft *adds*, never ones already in your text, and it never scores how "human" a text is. Its main difference is the binary: the other skills ask the model to remember the facts, and unslop checks them.
 
 ## Limits
 
 - The binary checks mechanics. Causation ("after" becoming "because"), subtle shifts in role, and missing essentials need the host's reading on every pass, even when the result is clear.
+- An added fact with no number or date in it ("under colonial rule") passes unseen. So does a change inside a heavy compression, where several sentences become one short line that shares too few words with any of them.
+- Claim strength and quotations are word-level checks: a list of evidence and reporting verbs, and double-quoted passages of three words or more. A strengthening that uses other words passes unseen.
 - A skill cannot force a model to use a tool. In chat this is best effort; in a file or CI workflow, run `unslop check` on the final bytes yourself.
 - The cues are English. Other languages get the structural checks (locks, links, code, units, invisible characters) only.
 - Raw HTML inside Markdown is reported as `unsupported_format`, because its links cannot be protected.

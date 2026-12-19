@@ -168,3 +168,18 @@ func TestSetupRefusals(t *testing.T) {
 		t.Error("a refused setup must not create anything")
 	}
 }
+
+// The plugin manifest carries its own version field, which must not drift
+// from the binary's release.
+func TestPluginManifestMatchesRelease(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".claude-plugin", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &manifest); err != nil || manifest.Version != release {
+		t.Errorf("plugin.json version = %q, %v; want the release %q", manifest.Version, err, release)
+	}
+}

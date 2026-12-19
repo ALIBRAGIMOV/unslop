@@ -18,6 +18,9 @@ stdout. Run "unslop COMMAND --help" for the fields and exit codes.
 const checkHelp = `Usage: unslop check [--offset N] < request.json
 
 Compares "candidate" with the immutable "source" and returns located findings.
+It compares who did what, amounts and units, dates and times, negation,
+conditions, qualifiers, the strength of a claim, quotations, recipients,
+links, code and the locks below.
 
 Example request:
 {"version":2,"mode":"edit","channel":"technical","format":"plain","source":"Upload 5 MB.","candidate":"Upload 5 MB."}

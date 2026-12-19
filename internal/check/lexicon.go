@@ -13,7 +13,19 @@ const (
 		" won't isn't aren't wasn't weren't haven't hasn't hadn't shouldn't wouldn't couldn't mustn't needn't "
 	conditionWords = " if unless when whenever once until provided assuming after before "
 	hedgeWords     = " may might could possibly probably likely perhaps maybe expect expects expected expecting" +
-		" plan plans planned planning aim aims aiming hope hopes should would estimate estimated tentatively "
+		" plan plans planned planning aim aims aiming hope hopes should would estimate estimated tentatively" +
+		" apparently reportedly allegedly presumably supposedly seemingly "
+	// evidenceStems are stem() forms of verbs that mark a claim as inferred:
+	// "the data suggests". evidential says when they do.
+	evidenceStems = " suggest indicat seem appear imply "
+	// proposers come before the same verbs when a person is proposing:
+	// "I suggest", "please indicate", "to suggest".
+	proposers = " i we you they he she i'd we'd you'd they'd he'd she'd please to let's "
+	// strongStems are stem() forms of words that raise a claim's strength:
+	// proof, certainty, emphasis, and reporting verbs that judge the speaker.
+	strongStems = " prov guarante guarant definitely certainly undoubtedly conclusively significantly dramatically" +
+		" drastically massively hugely vastly warn claim admit insist conced alleg boast complain threaten vow" +
+		" deny demand promis "
 	qualifierWords = " only approximately roughly nearly almost partly partially mostly largely mainly fully" +
 		" completely entirely initially temporarily "
 	envWords        = " staging production prod dev development local canary preview sandbox "
@@ -29,22 +41,24 @@ const (
 		" her it its they them their i'm i've i'd i'll you're it's that's there's here's am is are was were be" +
 		" been being have has had do does did will would shall can could may might must should to of in on at" +
 		" by for with from into onto about as than over under up out off and or but so yet nor just also very" +
-		" really then there here please now still even too while which who whom what "
+		" really then there here please now still even too while which who whom what because "
 	// claimAdverbs may sit between a subject and its verb.
 	claimAdverbs = " also just personally then mostly mainly actually originally initially later recently already" +
 		" successfully single-handedly quickly really have had 've 'd did was were will would can could "
 	// ownershipStems are stem() forms of verbs that claim who did the work.
 	ownershipStems = " build creat design lead launch ship writ implement develop deliver own architect manag" +
-		" reduc improv increas deploy migrat fix driv spearhead scal optimiz optimis grow run author maintain" +
+		" reduc improv increas deploy migrat fix driv spearhead scal optimiz optimis grow run maintain" +
 		" introduc cut releas rewrit refactor automat help contribut assist establish invent start overse" +
 		" coordinat mentor co-writ organiz organis "
-	irregular = " built=build wrote=write written=write led=lead ran=run drove=drive driven=drive grew=grow" +
+	// irregular maps a form to the word stem() should reduce. "author" is
+	// filed under "write": to a reader they are the same act.
+	irregular = " built=build wrote=write written=write author=write authors=write authored=write authoring=write led=lead ran=run drove=drive driven=drive grew=grow" +
 		" grown=grow made=make took=take taken=take won=win began=begin begun=begin did=do done=do saw=see" +
 		" seen=see went=go gone=go fell=fall fallen=fall rose=rise risen=rise sent=send spent=spend found=find" +
 		" got=get gotten=get gave=give given=give kept=keep left=leave lost=lose met=meet paid=pay said=say" +
 		" sold=sell spoke=speak spoken=speak taught=teach thought=think told=tell understood=understand" +
 		" chose=choose chosen=choose broke=break broken=break brought=bring bought=buy caught=catch held=hold" +
-		" meant=mean rewrote=rewrite rewritten=rewrite co-wrote=co-write oversaw=oversee overseen=oversee "
+		" meant=mean proven=prove rewrote=rewrite rewritten=rewrite co-wrote=co-write oversaw=oversee overseen=oversee "
 	numberWords = " zero=0 two=2 three=3 four=4 five=5 six=6 seven=7 eight=8 nine=9 ten=10 eleven=11 twelve=12" +
 		" thirteen=13 fourteen=14 fifteen=15 sixteen=16 seventeen=17 eighteen=18 nineteen=19 twenty=20" +
 		" thirty=30 forty=40 fifty=50 sixty=60 seventy=70 eighty=80 ninety=90 dozen=12 "

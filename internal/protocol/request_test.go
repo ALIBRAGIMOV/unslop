@@ -48,9 +48,9 @@ func TestDecodeRejects(t *testing.T) {
 		op   Op
 		want string
 	}{
-		"duplicate key":      {`{` + base + `,"candidate":"x","keep":["Go"],"keep":[]}`, OpCheck, "duplicate field"},
+		"duplicate key":      {`{` + base + `,"candidate":"x","keep":["Go"],"keep":[]}`, OpCheck, `duplicate field "/keep"`},
 		"case alias":         {`{"version":2,"mode":"edit","channel":"message","format":"plain","Source":"x","candidate":"x"}`, OpCheck, "case alias of \"source\""},
-		"unknown field":      {`{` + base + `,"candidate":"x","tone":"warm"}`, OpCheck, "unknown field"},
+		"unknown field":      {`{` + base + `,"candidate":"x","tone":"warm"}`, OpCheck, `unknown field "/tone"`},
 		"trailing value":     {`{` + base + `,"candidate":"x"} {}`, OpCheck, "after the JSON value"},
 		"null":               {`{` + base + `,"candidate":null}`, OpCheck, "is null"},
 		"null in array":      {`{` + base + `,"candidate":"x","keep":[null]}`, OpCheck, "is null"},

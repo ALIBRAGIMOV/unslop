@@ -163,34 +163,15 @@ func protectedBy(regions []region, sp text.Span) string {
 // quoted finds text inside paired double quotes on one line, and whole
 // lines that start with '>'.
 func quoted(src string) []text.Span {
-	var out []text.Span
+	out := text.Quotes(src)
 	at := 0
 	for line := range strings.Lines(src) {
 		if strings.HasPrefix(strings.TrimLeft(line, " \t"), ">") {
 			out = append(out, text.Span{Start: at, End: at + len(line)})
 		}
-		out = append(out, quotePairs(line, at, `"`, `"`)...)
-		out = append(out, quotePairs(line, at, "“", "”")...)
 		at += len(line)
 	}
 	return out
-}
-
-func quotePairs(line string, base int, open, closing string) []text.Span {
-	var out []text.Span
-	for at := 0; ; {
-		i := strings.Index(line[at:], open)
-		if i < 0 {
-			return out
-		}
-		start := at + i + len(open)
-		j := strings.Index(line[start:], closing)
-		if j < 0 {
-			return out
-		}
-		out = append(out, text.Span{Start: base + start, End: base + start + j})
-		at = start + j + len(closing)
-	}
 }
 
 // tokenCore is the whitespace-delimited token around sp without the

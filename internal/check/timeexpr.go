@@ -28,7 +28,12 @@ var (
 	dayWord   = regexp.MustCompile(`(?i)\b(noon|midnight|today|tomorrow|yesterday|tonight|eod|eow|` +
 		`(?:this|next|last)\s+(?:morning|afternoon|evening|week|month|quarter|year|` +
 		`monday|tuesday|wednesday|thursday|friday|saturday|sunday)|end\s+of\s+(?:the\s+)?(?:day|week|month))\b`)
-	weekday    = regexp.MustCompile(`\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b`)
+	weekday = regexp.MustCompile(`\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b`)
+	// eraIdiom is "in today's fast-paced world": an era, not a day.
+	eraIdiom = regexp.MustCompile(`(?i)\bin\s+today['’]s\s+(?:[\w-]+\s+){0,3}` +
+		`(?:world|landscape|age|era|market|economy|climate|environment|society|workplace)\b`)
+	// genericDay is "on a Tuesday afternoon": any such day, not a date.
+	genericDay = regexp.MustCompile(`(?i)\b(?:a|any)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b`)
 	monthAlone = regexp.MustCompile(`\b(?:in|by|since|until|before|after|during|early|late|mid|end of)\s+` +
 		`(January|February|March|April|May|June|July|August|September|October|November|December)\b(?:\s+(\d{4})\b)?`)
 )
@@ -36,8 +41,16 @@ var (
 // findTimes returns the time expressions in s, earliest pattern first, never
 // overlapping. Each pattern runs on text with earlier matches blanked, so
 // the optional year of "January 6th, 2027-01-06" cannot borrow the ISO
-// date's year.
+// date's year. Phrases that only sound like a time are blanked first.
 func findTimes(s string) []timeExpr {
+	// Both phrases hold "day", so most texts skip the two searches.
+	if strings.Contains(s, "day") || strings.Contains(s, "DAY") {
+		for _, re := range []*regexp.Regexp{eraIdiom, genericDay} {
+			for _, m := range re.FindAllStringIndex(s, -1) {
+				s = s[:m[0]] + strings.Repeat(" ", m[1]-m[0]) + s[m[1]:]
+			}
+		}
+	}
 	var out []timeExpr
 	add := func(re *regexp.Regexp, group int, norm func([]string) string) {
 		masked := maskTimes(s, out)

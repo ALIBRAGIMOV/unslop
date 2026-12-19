@@ -69,7 +69,7 @@ func describe(err error, known []string) error {
 	}
 	if se, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
 		if errors.Is(err, jsontext.ErrDuplicateName) {
-			return fmt.Errorf("duplicate field %s", place(se.JSONPointer))
+			return fmt.Errorf("duplicate %s", place(se.JSONPointer))
 		}
 		return fmt.Errorf("malformed JSON at byte %d", se.ByteOffset)
 	}
@@ -89,7 +89,7 @@ func unknownField(ptr jsontext.Pointer, known []string) error {
 			return fmt.Errorf("field %s is a case alias of %s", quote(name), quote(k))
 		}
 	}
-	return fmt.Errorf("unknown field %s", place(ptr))
+	return fmt.Errorf("unknown %s", place(ptr))
 }
 
 // place renders a JSON pointer for an error message.

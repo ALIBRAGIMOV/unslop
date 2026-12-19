@@ -72,6 +72,17 @@ func TestWordStarts(t *testing.T) {
 	}
 }
 
+func TestQuotes(t *testing.T) {
+	s := "She said \"yes\" and “no way”.\nAn open \"mark\nends with its line."
+	var got []string
+	for _, sp := range Quotes(s) {
+		got = append(got, s[sp.Start:sp.End])
+	}
+	if want := []string{"yes", "no way"}; !slices.Equal(got, want) {
+		t.Errorf("Quotes = %q, want %q", got, want)
+	}
+}
+
 func TestSpan(t *testing.T) {
 	a := Span{2, 6}
 	if !a.Contains(Span{2, 6}) || !a.Contains(Span{3, 4}) || a.Contains(Span{1, 3}) || a.Contains(Span{5, 7}) {

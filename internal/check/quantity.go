@@ -23,6 +23,8 @@ type quantity struct {
 	value    *big.Rat  // exact value in the dimension's base unit; nil if ambiguous
 	dim      string    // count, time, data, percent or currency:<sign>
 	quals    string    // normalised qualifiers, sorted
+	role     string    // "from" or "to" when that qualifier marks the old or new value of a change
+	open     bool      // a bare number with no noun after it, which may borrow a neighbour's unit
 	scope    string    // environment and metric words, sorted
 	keys     [3]string // identity with scope and quals, without quals, without scope
 }
@@ -45,9 +47,20 @@ func (q quantity) identity(scope, quals bool) string {
 		id += "|" + q.scope
 	}
 	if quals {
-		id += "|" + q.quals
+		id += "|" + q.bound()
 	}
 	return id
+}
+
+// bound is quals without the role word. "From 260 ms to 180 ms" and
+// "180 ms, down from 260 ms" state the same two amounts, so a role only
+// counts when it contradicts the source's.
+func (q quantity) bound() string {
+	if q.role == "" {
+		return q.quals
+	}
+	parts := slices.DeleteFunc(strings.Split(q.quals, ","), func(p string) bool { return p == q.role })
+	return strings.Join(parts, ",")
 }
 
 // keyed precomputes the identities compareQuantities matches on.
@@ -63,7 +76,7 @@ func findQuantities(prose string) []quantity {
 	for _, sent := range text.Sentences(prose) {
 		toks := text.Tokens(prose, sent)
 		for _, q := range append(digitQuantities(prose, sent), wordQuantities(toks)...) {
-			q.quals = qualifiersBefore(prose, toks, q.span.Start)
+			q.quals, q.role = qualifiersBefore(prose, toks, q.span.Start)
 			q.scope = bindScope(toks, q.span.Start)
 			out = append(out, q.keyed())
 		}
@@ -158,6 +171,7 @@ func readQuantity(s string, sent text.Span, i, j int) (quantity, bool) {
 	if num != nil {
 		q.value = new(big.Rat).Mul(num, factor)
 	}
+	q.open = q.dim == "count" && (unit == "" || inSet(" to and or vs versus ", strings.ToLower(unit)))
 	return q, true
 }
 
@@ -247,9 +261,12 @@ func wordQuantities(toks []text.Token) []quantity {
 }
 
 // qualifiersBefore collects the qualifier words and signs directly in front
-// of an amount: "about", "up to", "from", "by", "~", "<".
-func qualifiersBefore(s string, toks []text.Token, at int) string {
+// of an amount: "about", "up to", "from", "by", "~", "<". It also returns
+// the amount's role in a change: "from" for the old value and "to" for the
+// new one.
+func qualifiersBefore(s string, toks []text.Token, at int) (string, string) {
 	var quals []string
+	role := ""
 	if sign := strings.TrimRight(s[:at], " "); sign != "" {
 		r, _ := utf8.DecodeLastRuneInString(sign)
 		if v, ok := lookup(" ~=about ≈=about <=less >=more ≤=most ≥=least ", string(r)); ok {
@@ -257,9 +274,12 @@ func qualifiersBefore(s string, toks []text.Token, at int) string {
 		}
 	}
 	var before []string
+	toAfter := false
 	for _, t := range toks {
 		if t.Span.End <= at {
 			before = append(before, normWord(t.Text))
+		} else if normWord(t.Text) == "to" {
+			toAfter = true
 		}
 	}
 	if n := len(before); n > 0 && before[n-1] == "a" {
@@ -277,15 +297,20 @@ func qualifiersBefore(s string, toks []text.Token, at int) string {
 		if !ok {
 			break
 		}
-		// "to" marks the end of a range ("from 260 ms to 180 ms"); on its own,
-		// as in "set to 5 MB", it is only a preposition.
-		if v == "to" && !slices.Contains(before[:k], "from") {
+		// "to" marks the new value of a change ("from 260 ms to 180 ms"); on
+		// its own, as in "set to 5 MB", it is only a preposition. "from" marks
+		// the old value when "to" follows or "down" or "up" precedes it; on its
+		// own, as in "plans from $5", it is a lower bound.
+		switch {
+		case v == "to" && !slices.Contains(before[:k], "from"):
 			continue
+		case v == "to", v == "from" && (toAfter || k > 0 && inSet(" down up ", before[k-1])):
+			role = v
 		}
 		quals = append(quals, v)
 	}
 	slices.Sort(quals)
-	return strings.Join(slices.Compact(quals), ",")
+	return strings.Join(slices.Compact(quals), ","), role
 }
 
 // unitOf returns the dimension of a unit and its size in the base unit:
@@ -358,13 +383,13 @@ func dataUnit(u string) (*big.Rat, bool) {
 	return new(big.Rat).SetInt(size.Mul(size, big.NewInt(bits))), true
 }
 
-// compareQuantities pairs amounts in four passes, from exact matches to
-// single changes, so each difference is reported once with its reason.
+// compareQuantities pairs amounts in passes, from exact matches to single
+// changes, so each difference is reported once with its reason.
 func compareQuantities(mode protocol.Mode, src, cand []quantity) []protocol.Finding {
 	usedS := make([]bool, len(src))
 	usedC := make([]bool, len(cand))
 	var out []protocol.Finding
-	pair := func(match func(s, c quantity) bool, report func(c quantity) *protocol.Finding) {
+	pair := func(match func(s, c quantity) bool, report func(s, c quantity) *protocol.Finding) {
 		for ci, c := range cand {
 			if usedC[ci] {
 				continue
@@ -372,7 +397,7 @@ func compareQuantities(mode protocol.Mode, src, cand []quantity) []protocol.Find
 			for si, s := range src {
 				if !usedS[si] && match(s, c) {
 					usedS[si], usedC[ci] = true, true
-					if f := report(c); f != nil {
+					if f := report(s, c); f != nil {
 						out = append(out, *f)
 					}
 					break
@@ -380,22 +405,25 @@ func compareQuantities(mode protocol.Mode, src, cand []quantity) []protocol.Find
 			}
 		}
 	}
-	pair(func(s, c quantity) bool { return s.keys[0] == c.keys[0] },
-		func(quantity) *protocol.Finding { return nil })
+	// Amounts in the same role pair first, so one amount that is the new
+	// value of one change and the old value of the next keeps both partners.
+	pair(func(s, c quantity) bool { return s.keys[0] == c.keys[0] && s.role == c.role }, flipped)
+	pair(func(s, c quantity) bool { return s.keys[0] == c.keys[0] }, flipped)
 	pair(func(s, c quantity) bool {
 		return s.literal == c.literal && s.unit != c.unit && s.unit != "" && strings.EqualFold(s.unit, c.unit)
-	}, func(c quantity) *protocol.Finding {
+	}, func(_, c quantity) *protocol.Finding {
 		return review("unit_case", protocol.SideCandidate, c.unitSpan, "The unit's case changed. Check bytes against bits, or milli against mega, in the source.")
 	})
 	pair(func(s, c quantity) bool { return s.keys[1] == c.keys[1] },
-		func(c quantity) *protocol.Finding {
+		func(_, c quantity) *protocol.Finding {
 			return review("qualifier_changed", protocol.SideCandidate, c.span, "Same amount, different qualifier (about, up to, from, to, by). Restore the source's wording.")
 		})
 	pair(func(s, c quantity) bool {
 		return s.keys[2] == c.keys[2] && s.scope != c.scope
-	}, func(c quantity) *protocol.Finding {
+	}, func(_, c quantity) *protocol.Finding {
 		return review("scope_changed", protocol.SideCandidate, c.span, "This amount now belongs to a different environment or metric. Match it to the source.")
 	})
+	pair(func(s, c quantity) bool { return borrows(s, c, src) || borrows(c, s, cand) }, flipped)
 	for ci, c := range cand {
 		if !usedC[ci] && !repeats(src, c) {
 			out = append(out, *review("quantity_changed", protocol.SideCandidate, c.span, "This amount has no match in the source."))
@@ -403,7 +431,7 @@ func compareQuantities(mode protocol.Mode, src, cand []quantity) []protocol.Find
 	}
 	if mode == protocol.ModeEdit {
 		for si, s := range src {
-			if !usedS[si] {
+			if !usedS[si] && !repeats(cand, s) {
 				out = append(out, *review("quantity_missing", protocol.SideSource, s.span, "This amount from the source is missing or changed."))
 			}
 		}
@@ -411,11 +439,32 @@ func compareQuantities(mode protocol.Mode, src, cand []quantity) []protocol.Find
 	return out
 }
 
-// repeats reports a candidate amount identical in value and context to a
-// source amount: saying it twice is not a change.
-func repeats(src []quantity, c quantity) bool {
-	for _, s := range src {
-		if s.keys[0] == c.keys[0] {
+// flipped reports a matched amount whose role in a change reversed: the
+// old value became the new one.
+func flipped(s, c quantity) *protocol.Finding {
+	if s.role == "" || c.role == "" || s.role == c.role {
+		return nil
+	}
+	return review("qualifier_changed", protocol.SideCandidate, c.span, "The direction of this change reversed (from one amount to another). Match the source.")
+}
+
+// borrows reports that bare is full's number without its unit, in a text
+// that gives that kind of unit to another amount, so a reader supplies it:
+// "from 14 to 11 minutes", or "11 minutes, down from 14".
+func borrows(bare, full quantity, side []quantity) bool {
+	if !bare.open || full.unit == "" || bare.scope != full.scope || bare.bound() != full.bound() {
+		return false
+	}
+	a, b := parseNumber(bare.literal), parseNumber(full.literal)
+	return a != nil && b != nil && a.Cmp(b) == 0 &&
+		slices.ContainsFunc(side, func(q quantity) bool { return q.unit != "" && q.dim == full.dim })
+}
+
+// repeats reports an amount identical in value and context to one on the
+// other side: saying it twice, or once instead of twice, is not a change.
+func repeats(other []quantity, q quantity) bool {
+	for _, o := range other {
+		if o.keys[0] == q.keys[0] {
 			return true
 		}
 	}

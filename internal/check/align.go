@@ -15,33 +15,37 @@ import (
 const minOverlap = 0.5
 
 // sentence holds the cues that can change meaning while every content word
-// stays: negation, conditions, qualifiers, certainty, scope and recipients.
+// stays: negation, conditions, qualifiers, certainty, strength, scope and
+// recipients.
 type sentence struct {
-	span    text.Span
-	content map[string]bool
-	neg     int      // negation words
-	conds   []string // condition words, sorted, unique
-	order   []string // "after" or "before", which only count when swapped
-	quals   []string // qualifier words, sorted, unique
-	hedged  bool
-	scope   []string // environment, metric and quantifier words, sorted, with repeats
-	recips  []text.Token
-	whole   []string // every scope word in the whole text, with repeats
+	span      text.Span
+	content   map[string]bool
+	neg       int      // negation words
+	conds     []string // condition words, sorted, unique
+	order     []string // "after" or "before", which only count when swapped
+	quals     []string // qualifier words, sorted, unique
+	hedged    bool
+	strong    []string // stems of words that raise a claim's strength
+	scope     []string // environment, metric and quantifier words, sorted, with repeats
+	recips    []text.Token
+	whole     []string // every scope word in the whole text, with repeats
+	strongAll []string // every strong stem in the whole text
 }
 
 // sentences reads every sentence of prose. Words inside the skip spans,
 // such as link labels, are never taken for recipients.
 func sentences(prose string, skip []text.Span) []sentence {
 	var out []sentence
-	var all []string
+	var all, strong []string
 	for _, sp := range text.Sentences(prose) {
 		s := readSentence(prose, sp, skip)
 		all = append(all, s.scope...)
+		strong = append(strong, s.strong...)
 		out = append(out, s)
 	}
 	slices.Sort(all)
 	for i := range out {
-		out[i].whole = all
+		out[i].whole, out[i].strongAll = all, strong
 	}
 	return out
 }
@@ -56,7 +60,7 @@ func readSentence(prose string, sp text.Span, skip []text.Span) sentence {
 			s.neg++
 		case (w == "after" || w == "before") && !beforeNumber(toks, i):
 			s.order = append(s.order, w)
-		case inSet(conditionWords, w) && w != "after" && w != "before" && !beforeNumber(toks, i):
+		case conditional(toks, i, w):
 			s.conds = append(s.conds, w)
 		case inSet(hedgeWords, w) && t.Text != "May":
 			s.hedged = true
@@ -64,13 +68,55 @@ func readSentence(prose string, sp text.Span, skip []text.Span) sentence {
 			s.quals = append(s.quals, w)
 		case inSet(envWords, w) || inSet(quantifierWords, w) || isMetric(w):
 			s.scope = append(s.scope, w)
-		case isContent(w) && !isRecipient(s.recips, t) && !inSet(conditionWords, w) && !inSet(qualifierWords, w):
-			s.content[stem(w)] = true
+		case isContent(w):
+			s.readContent(toks, i, w)
 		}
 	}
 	s.conds, s.order, s.quals = unique(s.conds), unique(s.order), unique(s.quals)
 	slices.Sort(s.scope)
 	return s
+}
+
+// readContent files a content word by its stem, which is computed once: an
+// evidence verb hedges the sentence, a strong word raises its claim, and
+// any other word is content for alignment.
+func (s *sentence) readContent(toks []text.Token, i int, w string) {
+	st := stem(w)
+	switch {
+	case evidential(toks, i, st):
+		s.hedged = true
+	case inSet(strongStems, st):
+		s.strong = append(s.strong, st)
+	case !isRecipient(s.recips, toks[i]) && !inSet(conditionWords, w) && !inSet(qualifierWords, w):
+		s.content[st] = true
+	}
+}
+
+// conditional reports a word that sets a condition. "What if" opens a
+// suggestion, and "after 2 s" belongs to its amount.
+func conditional(toks []text.Token, i int, w string) bool {
+	if !inSet(conditionWords, w) || w == "after" || w == "before" || beforeNumber(toks, i) {
+		return false
+	}
+	return w != "if" || i == 0 || normWord(toks[i-1].Text) != "what"
+}
+
+// evidential reports a verb, given by its stem, that marks its claim as
+// inferred, as in "the data suggests" or "it appears that". After a person the same verb is a
+// proposal ("I suggest Tuesday"), and "the dialog appears" is literal.
+func evidential(toks []text.Token, i int, st string) bool {
+	if i == 0 || !inSet(evidenceStems, st) {
+		return false
+	}
+	if st == "appear" {
+		return normWord(toks[i-1].Text) == "it" || i+1 < len(toks) && inSet(" to that ", normWord(toks[i+1].Text))
+	}
+	for k := i - 1; k >= 0 && k >= i-2; k-- {
+		if inSet(proposers, normWord(toks[k].Text)) {
+			return false
+		}
+	}
+	return true
 }
 
 func unique(words []string) []string {
@@ -165,11 +211,12 @@ func isRecipient(recips []text.Token, t text.Token) bool {
 
 // cue is one meaning cue. added compares the candidate sentence with every
 // source sentence merged into it, so a cue that came along from a merged
-// sentence is not new. removed compares one source sentence with it.
+// sentence is not new; merged always holds at least the sentence being
+// compared. removed compares one source sentence with it.
 type cue struct {
 	code    string
 	hint    string
-	added   func(c sentence, merged []sentence) bool
+	added   func(c sentence, merged []*sentence) bool
 	removed func(s, c sentence) bool
 	locate  func(s, c sentence) text.Span
 }
@@ -178,25 +225,28 @@ func cues() []cue {
 	whole := func(_, c sentence) text.Span { return c.span }
 	return []cue{
 		{"polarity_changed", "A negation was added or removed (not, no, never, nor), so this sentence may now say the opposite of its source.",
-			func(c sentence, merged []sentence) bool {
-				return c.neg > sum(merged, func(m sentence) int { return m.neg })
+			func(c sentence, merged []*sentence) bool {
+				return c.neg > sum(merged, func(m *sentence) int { return m.neg })
 			},
 			func(s, c sentence) bool { return s.neg > c.neg }, whole},
 		{"condition_changed", "The condition on this sentence changed or moved (if, unless, when, once, until, after, before).",
-			func(c sentence, merged []sentence) bool {
-				return newWord(c.conds, merged, func(m sentence) []string { return m.conds })
+			func(c sentence, merged []*sentence) bool {
+				return newWord(c.conds, merged, func(m *sentence) []string { return m.conds })
 			},
 			func(s, c sentence) bool { return missing(s.conds, c.conds) || swapped(s.order, c.order) }, whole},
 		{"qualifier_changed", "A qualifier or the certainty changed (only, partly, planned, may). Keep the source's strength.",
-			func(c sentence, merged []sentence) bool {
-				return newWord(c.quals, merged, func(m sentence) []string { return m.quals })
+			func(c sentence, merged []*sentence) bool {
+				return newWord(c.quals, merged, func(m *sentence) []string { return m.quals })
 			},
 			func(s, c sentence) bool { return missing(s.quals, c.quals) || s.hedged && !c.hedged }, whole},
+		{"qualifier_changed", "The claim is stronger than in the source (suggests became proves, said became warned, or an added \"significantly\"). Keep the source's strength.",
+			func(c sentence, merged []*sentence) bool { return missing(c.strong, merged[0].strongAll) },
+			func(_, _ sentence) bool { return false }, whole},
 		{"scope_changed", "The environment or extent changed (staging, production, all, some, p95).",
 			scopeAdded, scopeRemoved, whole},
 		{"recipient_changed", "The person or team this is addressed to changed.",
-			func(c sentence, merged []sentence) bool {
-				return newWord(names(c.recips), merged, func(m sentence) []string { return names(m.recips) })
+			func(c sentence, merged []*sentence) bool {
+				return newWord(names(c.recips), merged, func(m *sentence) []string { return names(m.recips) })
 			},
 			func(s, c sentence) bool { return missing(names(s.recips), names(c.recips)) },
 			func(s, c sentence) text.Span {
@@ -213,9 +263,9 @@ func cues() []cue {
 // scopeAdded reports a scope word the candidate sentence uses more often
 // than all its merged source sentences together: staging becoming
 // production, or most becoming a second few.
-func scopeAdded(c sentence, merged []sentence) bool {
+func scopeAdded(c sentence, merged []*sentence) bool {
 	for _, w := range c.scope {
-		if count(c.scope, w) > sum(merged, func(m sentence) int { return count(m.scope, w) }) {
+		if count(c.scope, w) > sum(merged, func(m *sentence) int { return count(m.scope, w) }) {
 			return true
 		}
 	}
@@ -233,7 +283,7 @@ func scopeRemoved(s, c sentence) bool {
 	return false
 }
 
-func sum(ss []sentence, f func(sentence) int) int {
+func sum(ss []*sentence, f func(*sentence) int) int {
 	n := 0
 	for _, s := range ss {
 		n += f(s)
@@ -242,9 +292,9 @@ func sum(ss []sentence, f func(sentence) int) int {
 }
 
 // newWord reports a word in have that no merged sentence has.
-func newWord(have []string, merged []sentence, words func(sentence) []string) bool {
+func newWord(have []string, merged []*sentence, words func(*sentence) []string) bool {
 	for _, w := range have {
-		if !slices.ContainsFunc(merged, func(m sentence) bool { return slices.Contains(words(m), w) }) {
+		if !slices.ContainsFunc(merged, func(m *sentence) bool { return slices.Contains(words(m), w) }) {
 			return true
 		}
 	}
@@ -297,9 +347,10 @@ func compareSentences(src, cand []sentence) []protocol.Finding {
 		}
 	}
 	best := make([][]int, len(src))
-	merged := make([][]sentence, len(cand))
+	merged := make([][]*sentence, len(cand))
 	shared := make([]int, len(cand))
-	for si, s := range src {
+	for si := range src {
+		s := &src[si]
 		var touched []int
 		for w := range s.content {
 			for _, i := range index[w] {
@@ -310,7 +361,7 @@ func compareSentences(src, cand []sentence) []protocol.Finding {
 			}
 		}
 		slices.Sort(touched)
-		best[si] = bestMatches(s, cand, shared, touched)
+		best[si] = bestMatches(*s, cand, shared, touched)
 		for _, i := range touched {
 			shared[i] = 0
 		}
@@ -354,7 +405,7 @@ func bestMatches(s sentence, cand []sentence, shared, touched []int) []int {
 	return best
 }
 
-func allDiffer(k cue, s sentence, cand []sentence, merged [][]sentence, best []int) bool {
+func allDiffer(k cue, s sentence, cand []sentence, merged [][]*sentence, best []int) bool {
 	for _, ci := range best {
 		if !k.added(cand[ci], merged[ci]) && !k.removed(s, cand[ci]) {
 			return false

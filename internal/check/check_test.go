@@ -73,6 +73,11 @@ func TestCheckCues(t *testing.T) {
 		{"coordinated", protocol.ModeDraft, "I wrote tests.", "I wrote tests and deployed them.", []string{"actor_changed:c:deployed"}},
 		{"and after subject", protocol.ModeEdit, "I helped with the rollout and wrote the rollback checks.", "I supported the rollout and built the rollback checks.", []string{"actor_changed:c:built"}},
 		{"noun not claim", protocol.ModeDraft, "I deployed the change.", "I deployed the fix.", nil},
+		{"helped lead", protocol.ModeEdit, "I helped with the rollout and wrote the rollback checks.", "I helped lead the rollout and wrote the rollback checks.", []string{"actor_changed:c:lead"}},
+		{"helped to lead kept", protocol.ModeEdit, "I helped lead the rollout.", "I helped to lead the rollout.", nil},
+		{"helped lead to led", protocol.ModeEdit, "I helped lead the rollout.", "I led the rollout.", []string{"actor_changed:c:led"}},
+		{"help is not a claim alone", protocol.ModeDraft, "The guide can help lead users to the right page.", "The guide helps lead users to the right page.", nil},
+		{"wrote is authored", protocol.ModeEdit, "I helped with the rollout and wrote the rollback checks.", "I supported the rollout and authored the rollback checks.", nil},
 		{"hidden", protocol.ModeEdit, "See you tomorrow.", "See you tomorrow.\u202e", []string{"hidden_char:c:\u202e"}},
 		{"emoji kept", protocol.ModeEdit, "Pairing today.", "Pairing today 👩\u200d💻.", nil},
 		{"stock", protocol.ModeEdit, "I shipped a tool.", "I'm thrilled to announce that I shipped a tool.", []string{"stock_phrase:c:thrilled to announce"}},
@@ -86,6 +91,182 @@ func TestCheckCues(t *testing.T) {
 		{"hyphen id", protocol.ModeDraft, "Logs are in the build folder.", "Logs are in build-752039059 and SHA-256 checks passed.", nil},
 		{"range kept", protocol.ModeEdit, "It takes 10-20 minutes.", "It takes 10-30 minutes.", []string{"quantity_missing:s:20 minutes", "quantity_changed:c:30 minutes"}},
 		{"url dropped in draft", protocol.ModeDraft, "Slides: https://ex.org/deck.", "Slides are ready.", nil},
+	}
+	for _, c := range cases {
+		r := request(c.mode, c.src, c.cand)
+		if got := summary(r, Check(r)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestCheckStrength covers the strength of a claim: evidence verbs,
+// reporting verbs and added emphasis.
+func TestCheckStrength(t *testing.T) {
+	cases := []struct {
+		name, src, cand string
+		want            []string
+	}{
+		{"suggests to shows", "The data suggests the cache causes the slowdown.", "The data shows the cache causes the slowdown.",
+			[]string{"qualifier_changed:c:The data shows the cache causes the slowdown."}},
+		{"shows to proves", "The data shows the cache causes the slowdown.", "The data proves the cache causes the slowdown.",
+			[]string{"qualifier_changed:c:The data proves the cache causes the slowdown."}},
+		{"appears to", "The cache appears to cause the slowdown.", "The cache causes the slowdown.",
+			[]string{"qualifier_changed:c:The cache causes the slowdown."}},
+		{"reportedly", "The outage reportedly started in the cache.", "The outage started in the cache.",
+			[]string{"qualifier_changed:c:The outage started in the cache."}},
+		{"said to warned", "The engineer said the bridge needs inspection.", "The engineer warned the bridge needs inspection.",
+			[]string{"qualifier_changed:c:The engineer warned the bridge needs inspection."}},
+		{"added emphasis", "The cache cut the build time.", "The cache significantly cut the build time.",
+			[]string{"qualifier_changed:c:The cache significantly cut the build time."}},
+		{"hedge reworded", "The survey suggests returns are rising.", "The survey indicates returns are rising.", nil},
+		{"weaker is fine", "The data proves the cache causes the slowdown.", "The data suggests the cache causes the slowdown.", nil},
+		{"it appears", "It appears the cache is stale.", "The cache is stale.", []string{"qualifier_changed:c:The cache is stale."}},
+		{"proposal", "I suggest we meet on Tuesday.", "Let's meet on Tuesday.", nil},
+		{"request", "Please indicate your preferred date.", "Please tell us your preferred date.", nil},
+		{"imperative", "Suggest a new date to the client.", "Propose a new date to the client.", nil},
+		{"literal appears", "The dialog appears when you click Save.", "The dialog shows when you click Save.", nil},
+		{"strong word moved", "QA warned us about the cache. The cache fix is in.", "The cache fix is in, as QA warned.", nil},
+		{"same strength", "She warned that the bridge needs inspection.", "She warned the bridge needs an inspection.", nil},
+	}
+	for _, c := range cases {
+		r := request(protocol.ModeEdit, c.src, c.cand)
+		if got := summary(r, Check(r)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestCheckFaithfulRewrites holds rewrites that keep the meaning and once
+// raised a false alarm, each next to the real change it resembles.
+func TestCheckFaithfulRewrites(t *testing.T) {
+	cases := []struct {
+		name, src, cand string
+		want            []string
+	}{
+		{"what if", "What if we moved the launch to Friday?", "We could move the launch to Friday.", nil},
+		{"real condition", "Move the launch if QA approves.", "Move the launch.", []string{"condition_changed:c:Move the launch."}},
+		{"era idiom", "In today's fast-paced world, teams need clear notes.", "Teams need clear notes.", nil},
+		{"real today", "Today's release is delayed.", "The release is delayed.", []string{"time_missing:s:Today"}},
+		{"generic day", "The export is slow, and you feel it on a Tuesday afternoon.", "The export is slow, and you feel it.", nil},
+		{"real day", "The export review is on Tuesday afternoon.", "The export review is soon.", []string{"time_missing:s:Tuesday"}},
+		{"compressed negation", "This matters because the vendor isn't waiting.", "The vendor is.", []string{"polarity_changed:c:The vendor is."}},
+		{"down from", "We cut p95 from 260 ms to 180 ms.", "p95 is now 180 ms, down from 260 ms.", nil},
+		{"direction flipped", "Latency fell from 260 ms to 180 ms.", "Latency fell from 180 ms to 260 ms.",
+			[]string{"qualifier_changed:c:180 ms", "qualifier_changed:c:260 ms"}},
+		{"starting price", "Plans start from $5 a month.", "Plans cost $5 a month.", []string{"qualifier_changed:c:$5"}},
+		{"up from", "Latency rose from 180 ms to 260 ms.", "Latency is now 260 ms, up from 180 ms.", nil},
+		{"one amount in two roles, reordered", "p95 went from 200 ms to 180 ms, then from 180 ms to 150 ms.",
+			"p95 went from 180 ms to 150 ms, having gone from 200 ms to 180 ms.", nil},
+		{"direction flipped with a borrowed unit", "It went from 14 to 11 minutes.", "It went from 11 minutes to 14 minutes.",
+			[]string{"qualifier_changed:c:11 minutes", "qualifier_changed:c:14 minutes"}},
+		{"borrowed unit, lost qualifier", "It dropped from about 14 to 11 minutes.", "It dropped from 14 minutes to 11 minutes.",
+			[]string{"quantity_missing:s:14", "quantity_changed:c:14 minutes"}},
+		{"unit said once", "It dropped from 14 to 11 minutes.", "It dropped from 14 minutes to 11 minutes.", nil},
+		{"unit from the sentence before", "Exporting a 2 GB file used to take 14 minutes. Now it takes 11.",
+			"Exporting a 2 GB file now takes 11 minutes, down from 14.", nil},
+		{"unit moved", "Upload 5 MB in 3 chunks.", "Upload 5 chunks of 3 MB.",
+			[]string{"quantity_missing:s:5 MB", "quantity_missing:s:3", "quantity_changed:c:5", "quantity_changed:c:3 MB"}},
+		{"unit invented", "The limit is 5.", "The limit is 5 MB.", []string{"quantity_missing:s:5", "quantity_changed:c:5 MB"}},
+		{"repeat said once", "We need 99% of requests under 400 ms. In the test, 99.4% finished under 400 ms.",
+			"In the test, 99.4% finished under 400 ms, beating our 99% target.", nil},
+		{"amount dropped", "Uploads are capped at 5 MB and jobs at 2 GB.", "Uploads are capped at 5 MB.", []string{"quantity_missing:s:2 GB"}},
+	}
+	for _, c := range cases {
+		r := request(protocol.ModeEdit, c.src, c.cand)
+		if got := summary(r, Check(r)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestCheckPublishedExamples runs before-and-after examples that five
+// popular writing skills publish as good rewrites (stop-slop, humanizer,
+// no-ai-slop, academic-humanizer and avoid-ai-writing; all MIT licensed,
+// read on 2026-12-19). want lists the codes a changed meaning must raise;
+// nil means the rewrite must stay clear. Two rows record limits: the meaning
+// moved and the checker cannot see it.
+func TestCheckPublishedExamples(t *testing.T) {
+	cases := []struct {
+		name, before, after string
+		want                []string
+	}{
+		{"stop-slop 1: complex becomes manageable",
+			"Here's the thing: building products is hard. Not because the technology is complex. Because people are complex. Let that sink in.",
+			"Building products is hard. Technology is manageable. People aren't.", []string{"polarity_changed"}},
+		{"stop-slop 2: most teams becomes teams",
+			"It turns out that most teams struggle with alignment. The uncomfortable truth is that nobody wants to admit they're confused. And that's okay.",
+			"Teams struggle with alignment. Nobody admits confusion.", []string{"scope_changed"}},
+		{"stop-slop 3: isn't waiting becomes is",
+			"In today's fast-paced landscape, we need to lean into discomfort and navigate uncertainty with clarity. This matters because your competition isn't waiting.",
+			"Move faster. Your competition is.", []string{"polarity_changed"}},
+		{"stop-slop 4: limit, a dropped only in merged fragments",
+			"Speed. Quality. Cost. You can only pick two. That's it. That's the tradeoff.", "Speed, quality, cost—pick two.", nil},
+		{"stop-slop 5: faithful",
+			"What if I told you that the best teams don't optimize for productivity? Here's what I mean: they optimize for learning. Think about it.",
+			"The best teams optimize for learning, not productivity.", nil},
+		{"humanizer 13: faithful merge",
+			"Exporting a 2 GB file used to take 14 minutes. Now it takes 11. That's the kind of improvement that changes how teams think about work. You feel it on a Tuesday afternoon when someone's waiting for a file.",
+			"Exporting a 2 GB file now takes 11 minutes, down from 14.", nil},
+		{"humanizer 26: faithful, a repeat said once",
+			"As you know, we agreed that we need 99% of requests under 400 ms. The results are in. Across 41,228 requests, 99.4% finished under 400 ms. So yes, we can ship today.",
+			"Yes, we can ship today. Across 41,228 requests, 99.4% finished under 400 ms, beating our 99% target.", nil},
+		{"humanizer 12: limit, added facts without numbers",
+			"Additionally, the widespread adoption of pasta is an enduring testament to Italian influence on the Somali culinary landscape.",
+			"Pasta dishes such as baasto became common in Somalia under Italian colonial rule.", nil},
+		{"humanizer 9: faithful, uncertainty kept",
+			"It could potentially be argued that the survey might suggest returns are rising. We can't tell whether the policy caused it.",
+			"The survey suggests returns may be rising. We can't tell whether the policy caused it.", nil},
+		{"no-ai-slop: figures the draft never had",
+			"The integration improved efficiency.", "The integration cut deploy time from 40 minutes to 4.", []string{"quantity_changed"}},
+		{"no-ai-slop: more figures the draft never had",
+			"The tool significantly improves engineering productivity.", "The tool cut review time from 30 minutes to 8.", []string{"quantity_changed"}},
+		{"academic-humanizer 2.1: figures the draft never had",
+			"We prove that our method significantly outperforms all prior approaches.",
+			"Our method improves held-out accuracy by 4--7 points over the strongest prior approach (Table 3); the gain is significant at p < 0.01 by a paired test.",
+			[]string{"quantity_changed"}},
+		{"academic-humanizer layer 4: figures the draft never had",
+			"Our method is more robust.",
+			"Our method's accuracy drops by 2 points under distribution shift, versus 11 points for the baseline (Figure 3).",
+			[]string{"quantity_changed"}},
+		{"avoid-ai-writing demo: faithful",
+			"Certainly! Acme Analytics, a vibrant startup nestled in the heart of Boulder's thriving tech ecosystem, has secured $40M in Series B funding — marking a watershed moment for the observability landscape. The platform serves as a unified hub, featuring real-time dashboards, boasting sub-second queries, and presenting a seamless integration layer. Moreover, experts believe Acme is poised to disrupt the market. In conclusion, the future looks bright!",
+			"Acme Analytics, a Boulder-based startup, raised a $40M Series B. Its observability platform has real-time dashboards, runs queries in under a second, and includes an integration layer.", nil},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, f := range Check(request(protocol.ModeEdit, c.before, c.after)) {
+			if f.Level != protocol.LevelNote && !slices.Contains(got, f.Code) {
+				got = append(got, f.Code)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: codes = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestCheckQuotes(t *testing.T) {
+	said := `She wrote, "The pilot starts with two clinics in Leeds."`
+	cases := []struct {
+		name, src, cand string
+		mode            protocol.Mode
+		want            []string
+	}{
+		{"exact", said, `Her note reads: "The pilot starts with two clinics in Leeds."`, protocol.ModeEdit, nil},
+		{"curly marks", said, "Her note reads: “The pilot starts with two clinics in Leeds.”", protocol.ModeEdit, nil},
+		{"shortened", said, `"The pilot starts with two clinics," she wrote.`, protocol.ModeEdit, nil},
+		{"reworded", said, `She wrote, "The pilot will start with two clinics in Leeds."`, protocol.ModeEdit,
+			[]string{"quote_changed:c:The pilot will start with two clinics in Leeds."}},
+		{"paraphrase without marks", said, "She wrote that the pilot will start with two clinics in Leeds.", protocol.ModeEdit, nil},
+		{"invented", "The pilot went well.", `As the lead put it, "this pilot changed everything for us."`, protocol.ModeDraft,
+			[]string{"quote_changed:c:this pilot changed everything for us."}},
+		{"quoted label", "Click Save and continue.", `Click "Save and continue" to finish.`, protocol.ModeDraft, nil},
+		{"short label", "Mark the ticket as done.", `Set the status to "in review".`, protocol.ModeDraft, nil},
+		{"a line to say", "I wrote the tests. Team built it.", `"The team built it. I wrote the tests for it."`, protocol.ModeDraft, nil},
+		{"a curly line to say", "I wrote the tests. Team built it.", "“The team built it. I wrote the tests for it.”\n", protocol.ModeDraft, nil},
+		{"a quotation with a frame", "I wrote the tests. Team built it.", `My answer: "The team built it. I wrote the tests for it."`, protocol.ModeDraft,
+			[]string{"quote_changed:c:The team built it. I wrote the tests for it."}},
 	}
 	for _, c := range cases {
 		r := request(c.mode, c.src, c.cand)
@@ -150,6 +331,17 @@ func TestLexicon(t *testing.T) {
 		"release rewrite refactor automate help contribute assist establish invent start oversee coordinate mentor co-write organize organise") {
 		if !inSet(ownershipStems, stem(verb)) {
 			t.Errorf("stem(%q) = %q, which ownershipStems does not list", verb, stem(verb))
+		}
+	}
+	for word := range strings.FieldsSeq("prove proves proved proven proving guarantee guarantees guaranteed definitely significantly " +
+		"warned warns warning claimed admitted insists conceded alleges boasted complained threatened vowed denied demanded promised") {
+		if !inSet(strongStems, stem(word)) {
+			t.Errorf("stem(%q) = %q, which strongStems does not list", word, stem(word))
+		}
+	}
+	for word := range strings.FieldsSeq("suggests suggested indicates indicating seems appeared implies implied") {
+		if !inSet(evidenceStems, stem(word)) {
+			t.Errorf("stem(%q) = %q, which evidenceStems does not list", word, stem(word))
 		}
 	}
 	stems := map[string]string{"shipped": "ship", "shipping": "ship", "ships": "ship", "built": "build", "wrote": "writ",

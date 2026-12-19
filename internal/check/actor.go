@@ -30,14 +30,32 @@ func claims(prose string) []claim {
 		inSentence := false
 		for i, t := range toks {
 			st := stem(normWord(t.Text))
-			if !inSet(ownershipStems, st) || !verbPosition(toks, i, inSentence) {
+			if !inSet(ownershipStems, st) {
 				continue
 			}
-			inSentence = true
+			switch {
+			case verbPosition(toks, i, inSentence):
+				inSentence = true
+			case inSentence && assisted(toks, i):
+				// "I helped lead the rollout" claims less than "I led it" and
+				// more than "I helped with it", so the pair is its own claim.
+				st = "help " + st
+			default:
+				continue
+			}
 			out = append(out, claim{stem: st, span: t.Span, subject: subjectOf(toks, i)})
 		}
 	}
 	return out
+}
+
+// assisted reports a verb that follows "helped" or "helped to".
+func assisted(toks []text.Token, i int) bool {
+	j := i - 1
+	if j > 0 && normWord(toks[j].Text) == "to" {
+		j--
+	}
+	return j >= 0 && stem(normWord(toks[j].Text)) == "help"
 }
 
 func isI(w string) bool {

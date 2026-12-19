@@ -23,7 +23,7 @@ import (
 )
 
 // release is this build's version. The wire protocol is protocol.Version.
-const release = "0.5.0"
+const release = "0.6.0"
 
 const exitError = 3
 

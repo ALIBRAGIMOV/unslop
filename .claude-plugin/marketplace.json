@@ -1,0 +1,17 @@
+{
+  "name": "unslop",
+  "owner": {
+    "name": "ALIBRAGIMOV",
+    "url": "https://github.com/ALIBRAGIMOV"
+  },
+  "description": "Install the unslop skill as a Claude plugin. The checks need the unslop binary on your PATH.",
+  "plugins": [
+    {
+      "name": "unslop",
+      "source": "./",
+      "description": "Writes and rewrites messages, posts and updates, then checks the final text against your notes with the local unslop CLI.",
+      "license": "MIT",
+      "keywords": ["writing", "editing", "fact-check", "messages"]
+    }
+  ]
+}
