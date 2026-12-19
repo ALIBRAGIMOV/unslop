@@ -7,7 +7,6 @@
 /internal/protocol/       @ALIBRAGIMOV
 /internal/clean/          @ALIBRAGIMOV
 /skills/                  @ALIBRAGIMOV
-/goharness.task.yaml      @ALIBRAGIMOV
 /go.mod                   @ALIBRAGIMOV
 /go.sum                   @ALIBRAGIMOV
 /CLAUDE.md                @ALIBRAGIMOV
