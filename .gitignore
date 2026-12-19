@@ -1,0 +1,9 @@
+/unslop
+/dist/
+*.test
+*.out
+report.json
+verify.txt
+.unslop-request.json
+.unslop-verify
+.DS_Store

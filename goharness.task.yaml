@@ -1,0 +1,16 @@
+goal: implement unslop v0.5 from unslop-system-design-opus.md
+acceptance:
+  - acceptance TestFirstMilestoneRecruiterReply
+  - acceptance TestRoleCasesCannotHideBehindNumbers
+  - acceptance TestCleanOriginalSurvives
+  - acceptance TestLocksBlockDelivery
+  - acceptance TestStrictDecodingRejectsAmbiguousInput
+  - acceptance TestErrorsNeverEchoUserText
+  - acceptance TestCleanPreviewApplyAndReplay
+  - acceptance TestCleanProtectsScriptsEmojiAndDestinations
+  - acceptance TestCleanRejectsDisallowedPatches
+  - acceptance TestMarkdownLinkBindings
+  - acceptance TestEvalScoresFixtures
+  - acceptance TestVersionAndSkillAgree
+  - acceptance TestReferenceProseIsLeftAlone
+  - acceptance TestInjectedDefectsAreCaught

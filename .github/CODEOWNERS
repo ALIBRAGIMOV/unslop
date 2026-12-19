@@ -1,0 +1,14 @@
+# Files that decide what passes, and the paths where a bug does the most
+# harm. Changes here need the owner's review.
+/.github/                 @ALIBRAGIMOV
+/.claude/                 @ALIBRAGIMOV
+/acceptance/              @ALIBRAGIMOV
+/internal/devtool/        @ALIBRAGIMOV
+/internal/protocol/       @ALIBRAGIMOV
+/internal/clean/          @ALIBRAGIMOV
+/skills/                  @ALIBRAGIMOV
+/goharness.task.yaml      @ALIBRAGIMOV
+/go.mod                   @ALIBRAGIMOV
+/go.sum                   @ALIBRAGIMOV
+/CLAUDE.md                @ALIBRAGIMOV
+/REVIEW.md                @ALIBRAGIMOV

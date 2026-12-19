@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/.env)",
+      "Read(/.env.*)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push --tags*)",
+      "Bash(git push * --tags*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(gh release *)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/internal/devtool/**)",
+      "Edit(/acceptance/**)",
+      "Edit(/goharness.task.yaml)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "go",
+            "args": ["-C", "${CLAUDE_PROJECT_DIR}", "run", "./internal/devtool/onstop"]
+          }
+        ]
+      }
+    ]
+  }
+}
