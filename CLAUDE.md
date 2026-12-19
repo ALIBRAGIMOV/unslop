@@ -1,7 +1,8 @@
 # unslop
 
-The design brief is `unslop-system-design-opus.md`. Section 3 is the wire
-contract and section 4 the cleanup rules.
+The wire contract is protocol 2: `internal/protocol` is the source of truth,
+and `unslop COMMAND --help` documents it for hosts. Cleanup may only make the
+changes listed in `internal/clean`.
 
 - Before you finish, run `go run ./internal/devtool/check` and then
   `goharness verify --agent`; work is done only when the report says

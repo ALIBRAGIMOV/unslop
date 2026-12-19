@@ -312,7 +312,7 @@ func FuzzCheckOffsets(f *testing.F) {
 	})
 }
 
-// BenchmarkCheck uses the design's swapped staging and production p95 pair.
+// BenchmarkCheck checks a swapped staging and production p95 pair.
 func BenchmarkCheck(b *testing.B) {
 	r := request(protocol.ModeEdit, "Staging p95 is 180 ms. Production p95 is 260 ms.", "Staging p95 is 260 ms. Production p95 is 180 ms.")
 	for b.Loop() {

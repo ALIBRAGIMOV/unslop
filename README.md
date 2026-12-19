@@ -196,9 +196,9 @@ All numbers below are reproducible with the commands shown.
 
 These cases are what the checker is built to catch, so they show it works, not that it writes well.
 
-**Fixtures** (`unslop eval < acceptance/testdata/eval.jsonl`): 26 scored cases pass, including the role, binding, unit, link, polarity, condition, locale and cleanup cases from the design. One causation case is labelled semantic, counted and left unscored, because only the host or a person can judge it.
+**Fixtures** (`unslop eval < acceptance/testdata/eval.jsonl`): 26 scored cases pass, covering roles, bound amounts, units, links, negation, conditions, locale-ambiguous numbers and cleanup. One causation case is labelled semantic, counted and left unscored, because only the host or a person can judge it.
 
-**With and without the skill** (`go run ./internal/devtool/hosteval -model sonnet`, full report in [`docs/host-comparison.md`](docs/host-comparison.md)). Claude Code ran headless in fresh temporary projects. The same 8 everyday tasks went to two arms: no skill, and the skill with the CLI. Every delivered answer was then scored by `unslop check` against the task's facts.
+**With and without the skill** (reproduce with `go run ./internal/devtool/hosteval -model sonnet`). Claude Code ran headless in fresh temporary projects. The same 8 everyday tasks went to two arms: no skill, and the skill with the CLI. Every delivered answer was then scored by `unslop check` against the task's facts.
 
 | Arm | Clean answers | What went wrong |
 | --- | --- | --- |
@@ -219,7 +219,7 @@ The earlier runs paid for themselves:
 
 ## Compared with other writing skills
 
-The design reviewed twelve popular writing skills and three engineering references. unslop takes their best ideas in its own words:
+unslop was shaped by reviewing twelve popular writing skills and three engineering references. It takes their best ideas in its own words:
 
 - Keep voice samples apart from facts.
 - Separate a mechanical audit from editorial judgement.
@@ -235,7 +235,6 @@ It deliberately does not adopt blanket rules such as "remove all adverbs", "neve
 - The cues are English. Other languages get the structural checks (locks, links, code, units, invisible characters) only.
 - Raw HTML inside Markdown is reported as `unsupported_format`, because its links cannot be protected.
 - No check can prove text is free of statistical watermarks, so unslop never claims it is.
-- The v0.2 prototype's 48 historical fixtures are not in this repository. The cases the design describes are rebuilt from its text, and no old result is claimed.
 
 ## Development
 
@@ -254,6 +253,6 @@ The repository is set up for long unattended sessions:
 - `CODEOWNERS` and `REVIEW.md` define what needs review.
 - `.claude/skills/verify` explains how to try a change for real.
 
-All code is Go. The design brief is [`unslop-system-design-opus.md`](unslop-system-design-opus.md).
+All code is Go.
 
 MIT licensed.
