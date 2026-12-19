@@ -2,7 +2,7 @@
 
 **Write something you can send, say or publish without having to fix the facts.**
 
-unslop is one skill for Claude Code and Codex plus a small local Go binary. The model in your session writes. The binary checks the exact text it wants to give you against your notes and says where the facts moved: who did what, amounts and units, dates, conditions, negations, qualifiers, the strength of a claim, quotations, recipients, links and code. It needs no API key, server, database or extra model, and your text never leaves your machine.
+unslop is one skill for Claude Code and Codex plus a small local Go binary. The model in your session writes. The binary checks the exact text it wants to give you against your notes and says where the facts moved: who did what, amounts and units, dates, conditions, negations, qualifiers, the strength of a claim, quotations, recipients, links and code. It also says what the draft added: a name or a sentence your notes never had. It needs no API key, server, database or extra model, and your text never leaves your machine.
 
 ```text
 Notes:   Maya designed the app. I wrote the onboarding copy and ran three user interviews.
@@ -28,7 +28,7 @@ Then start a new session and ask for what you need: *"Message the heating engine
 - Prefer a plugin? In Claude Code, run `/plugin install unslop --marketplace ALIBRAGIMOV/unslop`. The plugin carries the skill only, so install the binary as well. If the binary is missing, the skill says so and gives the command.
 - An unrelated rewriting skill is also called unslop. `setup` will not overwrite it, so remove or rename one of the two.
 
-## Eleven examples, before and after
+## Twelve examples, before and after
 
 Every verdict below is real output from `unslop check`. The "before" drafts are the kind of polished but inaccurate text an assistant produces. The "after" texts keep the facts.
 
@@ -144,6 +144,15 @@ Source: *The survey suggests returns are rising. The store manager said, "We wil
 | Before | The survey proves returns are rising. The store manager promised, "We will change the policy in March." | **review** · `qualifier_changed` on both sentences ("suggests" became "proves", "said" became "promised"), `quote_changed` on the quotation |
 | After | The survey suggests returns are rising. The store manager said they will review the policy in March. | **clear** (a paraphrase without quotation marks is fine) |
 
+### 12. An invented story and an invented name, with no number in either
+
+Source: *Maya designed the app. I wrote the onboarding copy and ran three user interviews. Sign-ups rose after the launch.*
+
+| | Text | unslop |
+| --- | --- | --- |
+| Before | I wrote the onboarding copy and ran three user interviews. One night a frustrated customer emailed our founder, and that message changed how the whole company thinks about design. Maya designed the app with help from Stripe. | **review** · `content_added` on the second sentence (most of it is not in the notes), `name_added` on "Stripe" |
+| After | Maya designed the app. I wrote the onboarding copy and ran three user interviews, and sign-ups rose after the launch. | **clear** |
+
 Text that is already right stays right: *"Could you send the invoice by Friday?"* checked against itself is **clear**, and rewriting it is treated as a defect.
 
 ## How it works
@@ -163,7 +172,7 @@ The model decides what reads well. The binary decides what can be checked by rul
 | What changes | unslop | Then |
 | --- | --- | --- |
 | A required term, an excluded string, the word limit, code or a link target | **block** (exit 2) | Restore it, or resolve the conflict with you |
-| Amounts, units, dates, scope, qualifiers, claim strength, quotations, conditions, negation, owner, recipient | **review** (exit 1) | Match it to the source; a harmless equivalent may stand |
+| Amounts, units, dates, scope, qualifiers, claim strength, quotations, conditions, negation, owner, recipient; a name or a sentence the source does not have | **review** (exit 1) | Match it to the source; a harmless equivalent may stand |
 | What the draft added that is hard to follow: a stock phrase ("thrilled to announce"), a new chain of labels ("notice → automate → consolidate"), a third caveat | **note** | Reread it as the reader and edit only if it helps; style is never evidence of who wrote it |
 | A claim that looks accurate but draws an unsupported conclusion | not mechanical | The host checks causation, role and scope on every pass |
 
@@ -213,34 +222,47 @@ These cases are what the checker is built to catch, so they show it works, not t
 
 | The published "after"… | Pairs | unslop |
 | --- | --- | --- |
-| changes the meaning in a way a rule can see: figures the draft never had, "most teams" turned into "teams", a negation flipped | 7 | **review** on all 7 |
+| changes the meaning in a way a rule can see: figures the draft never had, facts added without numbers, "most teams" turned into "teams", a negation flipped | 8 | **review** on all 8 |
 | keeps the meaning | 5 | **clear** on all 5 |
-| changes the meaning in a way no rule here can see: added facts without numbers, an "only" lost when six fragments became one line | 2 | missed, and listed under Limits |
+| changes the meaning in a way no rule here can see: an "only" lost when six fragments became one line | 1 | missed, and listed under Limits |
 
 So telling a model to keep the facts is not enough: in 9 of these 14 published examples, the "after" says something the "before" did not.
 
-**With and without the skill** (reproduce with `go run ./internal/devtool/hosteval -model sonnet`). Claude Code ran headless in fresh temporary projects. The same 8 everyday tasks went to two arms: no skill, and the skill with the CLI. Every delivered answer was then scored by `unslop check` against the task's facts.
+**With and without the skill** (reproduce with `go run ./internal/devtool/hosteval -model claude-haiku-5-5`). Claude Code ran headless in fresh temporary projects, on Claude Haiku 5.5 and Claude Sonnet 5.5. The same 8 everyday tasks went to two arms: no skill, and the skill with the CLI. Every delivered answer was then scored by `unslop check` against the task's facts.
 
-| Arm | Clean answers | What went wrong |
-| --- | --- | --- |
-| No skill | 4 of 8 | placeholders such as `[Name]` left in a "just the message" reply; a role inflated from "helped with" to "helped lead"; an invented "about 31%"; a long post with a count the notes never gave |
-| Skill + CLI | 8 of 8 | nothing flagged, and no talk about the check in any reply |
+| Model | Arm | Clean answers | Ran the check | What went wrong |
+| --- | --- | --- | --- | --- |
+| Haiku 5.5 | No skill | 4 of 8 | | placeholders such as `[Name]` in a "just the message" reply; a role inflated beyond "helped with"; an invented percentage; a post with sentences the notes never had |
+| Haiku 5.5 | Skill + CLI | 8 of 8 | 8 of 8 | nothing flagged, and no talk about the check in any reply |
+| Sonnet 5.5 | No skill | 4 of 8 | | the same four tasks, for the same reasons |
+| Sonnet 5.5 | Skill + CLI | 8 of 8 | 7 of 8 | nothing flagged, and no talk about the check in any reply |
 
-Both arms returned a message that was already right unchanged. The skill ran the CLI in 6 of 8 tasks; the other two were one-line edits it got right anyway. Some flaws in the no-skill answers are invisible to any checker, such as a long post that adds claims the notes never made, or a cause the notes never state. Those stay with the host and with people.
+Every arm returned a message that was already right unchanged. The table is the last run of the day release 0.8 was finished. Earlier runs that day, on earlier wordings of the skill, gave the skill arm 6, 8 and 7 of 8 on Haiku and 7 and 7 of 8 on Sonnet, and the no-skill arm 3 to 6 of 8. Read all of this as failure modes, not a ranking: two models, eight tasks, and answers that vary from run to run.
 
-The table is the last of three runs made on the day release 0.6 was finished, scored by the released binary. The role inflation passed the build that ran and prompted the fix that now catches it. The two earlier runs, on earlier builds, gave the skill arm 8 and 7 of 8 and the no-skill arm 3 and 4 of 8. Read all of this as failure modes, not a ranking: one model, eight tasks, and answers that vary from run to run.
+**Answers to a reader who was not there.** Six more tasks gave a model its own working notes, with internal names and side findings in them, and a question from someone who had seen none of it. The skill was required by a one-line project rule. Each answer was scored by `unslop check` against the notes.
+
+| Model | Arm | Answers | Words per answer | Headings and bullets | Added-content reviews | First sentence answers the question |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Haiku 5.5 | No skill | 6 | 223 | 31 | 18 | 3 of 6 |
+| Haiku 5.5 | Skill, two runs | 12 | 109 | 5 | 0 | 8 of 12 |
+| Sonnet 5.5 | No skill | 6 | 202 | 32 | 11 | 4 of 6 |
+| Sonnet 5.5 | Skill, two runs | 12 | 98 | 0 | 2 | 10 of 12 |
+
+With the skill an answer is half as long, written as prose, and says almost nothing the notes did not. It did not reduce internal names: about seven stayed in every six answers, such as the name of a pipeline stage. "First sentence answers the question" is a word match on "yes", "no", "pick" and the like, so it is a rough measure. These tasks and their harness are not in the repository.
 
 The runs led to these fixes:
 
 - Claude Code's shell safety check rejects inline JSON ("a quote after an opening brace"), and pre-approved tools can only read files in the working directory. So the skill now writes `.unslop-request.json` there and deletes it after the check.
-- A sharper skill description raised how often the skill ran from 3 of 8 tasks to 6 of 8.
+- The skill's description decides whether a host loads it at all. On a plain prompt, Haiku loaded the 0.7 description in 17 of 27 runs, and answered without the skill, placeholders included, in the rest. The 0.8 description opens with when to use the skill, and Haiku loaded it in 30 of 30 runs, and in 0 of 12 on a fact, a sum and a code request. Whenever the skill loaded, the check ran.
+- Haiku added a paragraph about the check to 3 of its first 14 answers. The skill now says the check is the writer's own tool and the reply ends where the text ends; none of the 36 later Haiku answers did it.
 - Real drafts exposed false alarms that are now fixed and tested: "No," as an answer, "set to 5 MB", repeated dates, merged sentences, temp paths read as numbers, and "for" read as a recipient.
 - The runs for release 0.6 exposed three more, fixed and tested: a whole answer wrapped in quotation marks read as a misquote, "authored" read as a different act from "wrote", and "helped lead" passing as "helped with".
+- The runs for release 0.8 exposed eleven more on faithful answers, fixed and tested: a metric word bound to every amount in its sentence, short sentences merged into a longer one, a statement that answers a question in the notes, "I would run" read as a claim, a count of the list that follows, numbered lines, an amount said twice, "2-hour" against "2 hours", an environment named in a later clause, step numbers, and "contributed to" against "helped with". They also exposed two misses, now caught: "3x faster" changed to "5x faster", and "helped with" inflated to "co-led".
 - The other skills' examples exposed more, also fixed and tested: "What if…" read as a condition, "in today's fast-paced world" and "on a Tuesday afternoon" read as dates, "11 minutes, down from 14" read as two new amounts, and a threshold stated once instead of twice read as missing.
 
 **Tests**: unit and acceptance tests run under the race detector. Five fuzz targets cover decoding, case folding, cleanup replay, identity (unchanged text never gets a review) and finding offsets. The suites caught real bugs during development: a panic in cleanup replay, an identity failure found by fuzzing, a date pattern that borrowed the next date's year, and negations the reference-prose test missed. Each is now a regression test. The repository passes `goharness verify` (gofmt, vet, a strict golangci-lint set, race and goroutine-leak checks, mutation testing, a vulnerability scan) with every claim admitted.
 
-**Speed** (Apple M1 Pro, Go 1.27.5): the in-process check of the swapped-p95 pair takes about 0.13 ms. A fresh process, including launch and JSON, takes 5.8 ms at p50 and 6.6 ms at p95 for a short message (5 warm-ups, 100 runs).
+**Speed** (Apple M1 Pro, Go 1.27.5): the in-process check of the swapped-p95 pair takes about 0.15 ms, which is 11% less time and 25% fewer allocations than release 0.7 measured on the same day. A fresh process, including launch and JSON, takes 7.5 ms at p50 and 8.3 ms at p95 for a short message (5 warm-ups, 100 runs).
 
 ## Compared with other writing skills
 
@@ -257,13 +279,13 @@ unslop was shaped by reading those skills' prompts, scripts and tests. It takes 
 
 It deliberately does not adopt blanket rules such as "remove all adverbs", "never use the passive" or "no em dashes". Strunk himself calls the passive "frequently convenient and sometimes necessary", and "approximately" can carry the precision a claim depends on. One of those projects compared 629 human and model articles and found that passive voice and even sentence length do not separate the two, and that people ask more questions in their text than models do. Pattern rules also misfire on second-language writers, so unslop only notes stock phrases a draft *adds*, never ones already in your text, and it never scores how "human" a text is. Its main difference is the binary: the other skills ask the model to remember the facts, and unslop checks them.
 
-The skill also carries a writing method taken from writing research instead of from lists of AI habits: answer the question first, put what the reader already knows before what is new, keep the reader's names for things, link sentences only where the link is real, and say once how sure you are. It draws on Minto's *Pyramid Principle*, Williams's *Style*, Gopen and Swan's "The Science of Scientific Writing", Pinker's *The Sense of Style* and plain-language standards. `unslop brief` returns the method with its sources and examples.
+The skill also carries a writing method taken from writing research instead of from lists of AI habits. It plans for the reader before the first sentence: who reads, the point in one sentence, the support, and what to leave out. Then it writes one line of thought: answer first, one point per paragraph, what the reader knows before what is new, the reader's names for things, links only where the link is real, and one statement of how sure the writer is. Last, it rereads the draft with the four questions Cambridge English and IELTS examiners ask: did it do the task, does it suit the reader, does it hang together, and is the language exact? The method draws on Minto's *Pyramid Principle*, Williams's *Style*, Gopen and Swan's "The Science of Scientific Writing", Pinker's *The Sense of Style*, Strunk's *Elements of Style* and plain-language standards. `unslop brief` returns it with its sources and worked examples.
 
 ## Limits
 
 - The binary checks mechanics. Causation ("after" becoming "because"), subtle shifts in role, and missing essentials need the host's reading on every pass, even when the result is clear.
-- An added fact with no number or date in it ("under colonial rule") passes unseen. So does a change inside a heavy compression, where several sentences become one short line that shares too few words with any of them.
-- The line-of-thought notes see three patterns only: a new chain of labels, a pile of caveats and stock contrast lines. Whether the logic holds is the host's job.
+- Added content is found by counting words: a sentence is reported when at least five of its content words, and most of them, are absent from the source, and a name when no source word starts like it. So a short invented detail inside a faithful sentence passes unseen, a heavy but faithful paraphrase asks for review, and a name that extends a source word ("Go" becoming "Google") passes. A change inside a heavy compression also passes, where several sentences become one short line that shares too few words with any of them.
+- The line-of-thought notes see three patterns only: a new chain of labels, a pile of caveats and stock contrast lines. Whether the text answers the right question, and whether its logic holds, is the host's job; the skill's writing method is there for that.
 - Claim strength and quotations are word-level checks: a list of evidence and reporting verbs, and double-quoted passages of three words or more. A strengthening that uses other words passes unseen.
 - A skill cannot force a model to use a tool. In chat this is best effort; in a file or CI workflow, run `unslop check` on the final bytes yourself.
 - The cues are English. Other languages get the structural checks (locks, links, code, units, invisible characters) only.

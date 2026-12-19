@@ -60,7 +60,7 @@ func TestCheckCues(t *testing.T) {
 		{"order rewrite", protocol.ModeEdit, "Download it, then run make.", "Run make after you download it.", nil},
 		{"order swap", protocol.ModeEdit, "Deploy after QA approves.", "Deploy before QA approves.", []string{"condition_changed:c:Deploy before QA approves."}},
 		{"merged sentences", protocol.ModeEdit, "Uploads are capped at 5 MB. Jobs time out after 2 s.", "Uploads are capped at 5 MB, and jobs time out after 2000 ms.", nil},
-		{"for is not a recipient", protocol.ModeDraft, "See the guide for Mac.", "See the guide for Linux.", nil},
+		{"for is not a recipient", protocol.ModeDraft, "See the guide for Mac.", "See the guide for Linux.", []string{"name_added:c:Linux"}},
 		{"only", protocol.ModeEdit, "The migration only affects new logins.", "The migration affects new logins.", []string{"qualifier_changed:c:The migration affects new logins."}},
 		{"hedge", protocol.ModeEdit, "We expect to ship on Friday.", "We will ship on Friday.", []string{"qualifier_changed:c:We will ship on Friday."}},
 		{"hedge added", protocol.ModeEdit, "We ship on Friday.", "We may ship on Friday.", nil},
@@ -89,7 +89,7 @@ func TestCheckCues(t *testing.T) {
 		{"placeholder kept", protocol.ModeEdit, "Fill in [date] later.", "Fill in [date] later.", nil},
 		{"range", protocol.ModeEdit, "Set it to 5 MB.", "Limit: 5 MB.", nil},
 		{"repeat", protocol.ModeDraft, "Meet today at 3pm.", "Today: meet at 3pm. See you today.", nil},
-		{"hyphen id", protocol.ModeDraft, "Logs are in the build folder.", "Logs are in build-752039059 and SHA-256 checks passed.", nil},
+		{"hyphen id", protocol.ModeDraft, "Logs are in the build folder.", "Logs are in build-752039059 and SHA-256 checks passed.", []string{"name_added:c:SHA-256"}},
 		{"range kept", protocol.ModeEdit, "It takes 10-20 minutes.", "It takes 10-30 minutes.", []string{"quantity_missing:s:20 minutes", "quantity_changed:c:30 minutes"}},
 		{"url dropped in draft", protocol.ModeDraft, "Slides: https://ex.org/deck.", "Slides are ready.", nil},
 	}
@@ -212,9 +212,9 @@ func TestCheckPublishedExamples(t *testing.T) {
 		{"humanizer 26: faithful, a repeat said once",
 			"As you know, we agreed that we need 99% of requests under 400 ms. The results are in. Across 41,228 requests, 99.4% finished under 400 ms. So yes, we can ship today.",
 			"Yes, we can ship today. Across 41,228 requests, 99.4% finished under 400 ms, beating our 99% target.", nil},
-		{"humanizer 12: limit, added facts without numbers",
+		{"humanizer 12: added facts without numbers",
 			"Additionally, the widespread adoption of pasta is an enduring testament to Italian influence on the Somali culinary landscape.",
-			"Pasta dishes such as baasto became common in Somalia under Italian colonial rule.", nil},
+			"Pasta dishes such as baasto became common in Somalia under Italian colonial rule.", []string{"content_added"}},
 		{"humanizer 9: faithful, uncertainty kept",
 			"It could potentially be argued that the survey might suggest returns are rising. We can't tell whether the policy caused it.",
 			"The survey suggests returns may be rising. We can't tell whether the policy caused it.", nil},
@@ -225,11 +225,11 @@ func TestCheckPublishedExamples(t *testing.T) {
 		{"academic-humanizer 2.1: figures the draft never had",
 			"We prove that our method significantly outperforms all prior approaches.",
 			"Our method improves held-out accuracy by 4--7 points over the strongest prior approach (Table 3); the gain is significant at p < 0.01 by a paired test.",
-			[]string{"quantity_changed"}},
+			[]string{"content_added", "quantity_changed"}},
 		{"academic-humanizer layer 4: figures the draft never had",
 			"Our method is more robust.",
 			"Our method's accuracy drops by 2 points under distribution shift, versus 11 points for the baseline (Figure 3).",
-			[]string{"quantity_changed"}},
+			[]string{"content_added", "quantity_changed"}},
 		{"avoid-ai-writing demo: faithful",
 			"Certainly! Acme Analytics, a vibrant startup nestled in the heart of Boulder's thriving tech ecosystem, has secured $40M in Series B funding — marking a watershed moment for the observability landscape. The platform serves as a unified hub, featuring real-time dashboards, boasting sub-second queries, and presenting a seamless integration layer. Moreover, experts believe Acme is poised to disrupt the market. In conclusion, the future looks bright!",
 			"Acme Analytics, a Boulder-based startup, raised a $40M Series B. Its observability platform has real-time dashboards, runs queries in under a second, and includes an integration layer.", nil},
@@ -421,7 +421,8 @@ func TestTimes(t *testing.T) {
 }
 
 func TestQuantityContext(t *testing.T) {
-	qs := findQuantities("Staging p95 fell from about 260 ms to 180 ms. We have 1.27.5 and ~5% and 4xx and v2 and 3rd.")
+	const amounts = "Staging p95 fell from about 260 ms to 180 ms. We have 1.27.5 and ~5% and 4xx and v2 and 3rd."
+	qs := findQuantities(amounts, amounts)
 	var got []string
 	for _, q := range qs {
 		got = append(got, q.literal+"|"+q.dim+"|"+q.quals+"|"+q.scope)
@@ -439,7 +440,7 @@ func TestQuantityBindsToNearestScope(t *testing.T) {
 		"In production, p99 was 9 ms.":                            "production,p99",
 	}
 	for s, want := range cases {
-		if qs := findQuantities(s); len(qs) == 0 || qs[0].scope != want {
+		if qs := findQuantities(s, s); len(qs) == 0 || qs[0].scope != want {
 			t.Errorf("findQuantities(%q) first scope = %v, want %q", s, qs, want)
 		}
 	}
@@ -533,18 +534,18 @@ func TestCheckLineOfThought(t *testing.T) {
 		src, cand string
 		want      []string
 	}{
-		{"new arrow chain", "A teacher and a brain scientist give three stages.", "Together they give three stages: **notice → automate → consolidate**.",
+		{"new arrow chain", "Together, a teacher and a brain scientist give three stages: notice, automate, consolidate.", "Together they give three stages: **notice → automate → consolidate**.",
 			[]string{"frame_added:c:notice → automate → consolidate"}},
 		{"ascii arrows", "Fix the reply.", "Plan -> draft -> check, then send.", []string{"frame_added:c:Plan -> draft -> check"}},
 		{"chain from the source", "The flow is notice -> automate -> consolidate.", "It runs notice → automate → consolidate.", nil},
 		{"one replacement arrow", "Use the adverb.", `Change "happy" → "happily".`, nil},
-		{"two separate pairs", "Swap words.", "Swap big → large, small → tiny.", nil},
-		{"three new caveats", "Sleep helps memory.", "Sleep helps. One caveat: a later study disagreed. That said, it is cheap, though the effect is small.",
+		{"two separate pairs", "Swap big for large and small for tiny.", "Swap big → large, small → tiny.", nil},
+		{"three new caveats", "Sleep helps. A later study disagreed. It is cheap. The effect is small.", "Sleep helps. One caveat: a later study disagreed. That said, it is cheap, though the effect is small.",
 			[]string{"caveat_pile:c:though the"}},
-		{"two caveats", "Sleep helps memory.", "Sleep helps. One caveat: a later study disagreed. That said, it is cheap.", nil},
+		{"two caveats", "Sleep helps. A later study disagreed. It is cheap.", "Sleep helps. One caveat: a later study disagreed. That said, it is cheap.", nil},
 		{"caveats from the source", "Results are mixed. That said, it is cheap. One caveat: it is small.", "Results are mixed. That said, it is cheap. One caveat: it is small.", nil},
 		{"although counts once", "Rest helps.", "Rest helps, although the effect is small. To be fair, it is cheap.", nil},
-		{"feels like contrast", "Repeat the same talk.", "Repeating feels like cheating, but it's the mechanism.",
+		{"feels like contrast", "Repeating feels like cheating. It is the mechanism.", "Repeating feels like cheating, but it's the mechanism.",
 			[]string{"stock_phrase:c:feels like cheating, but it's"}},
 		{"isn't contrast", "Plan the reply.", "This isn't a style problem, it's a planning problem.",
 			[]string{"stock_phrase:c:This isn't a style problem, it's"}},
@@ -566,19 +567,153 @@ func TestCheckLineOfThought(t *testing.T) {
 
 func TestArrowChainsInMarkdown(t *testing.T) {
 	r := protocol.Request{Mode: protocol.ModeDraft, Channel: protocol.ChannelMessage, Format: protocol.FormatMarkdown,
-		Source: "Run `a -> b -> c`.", Candidate: "Run `a -> b -> c` in code.\n\n| Stage | Flow |\n| --- | --- |\n| Hot path | Ears → Judge → Gate |\n"}
+		Source: "The hot path has ears, a judge and a gate. Run `a -> b -> c`.", Candidate: "Run `a -> b -> c` in code.\n\n| Stage | Flow |\n| --- | --- |\n| Hot path | Ears → Judge → Gate |\n"}
 	want := []string{"frame_added:c:Ears → Judge → Gate"}
 	if got := summary(r, Check(r)); !slices.Equal(got, want) {
 		t.Errorf("Check(markdown) = %q, want %q: code is not prose, a table cell is", got, want)
 	}
 }
 
-// caveats searches with FindFolded, so every marker must be spelled the way
-// text.Fold spells it.
-func TestCaveatMarkersAreFolded(t *testing.T) {
-	for m := range strings.SplitSeq(caveatMarkers, "|") {
-		if got := text.Fold("x " + strings.ToLower(m) + " y").FindFolded(m); len(got) != 1 {
-			t.Errorf("Fold(%q).FindFolded(%q) found %d matches, want 1: the marker is not in folded form", strings.ToLower(m), m, len(got))
+// The phrase lists are searched with FindFolded, so every entry must be
+// spelled the way text.Fold spells it.
+func TestPhraseListsAreFolded(t *testing.T) {
+	for _, list := range []string{caveatMarkers, stockOpenings, stockPhrases} {
+		for m := range strings.SplitSeq(list, "|") {
+			if got := text.Fold("x " + strings.ToLower(m) + " y").FindFolded(m); len(got) != 1 {
+				t.Errorf("Fold(%q).FindFolded(%q) found %d matches, want 1: the entry is not in folded form", strings.ToLower(m), m, len(got))
+			}
+		}
+	}
+}
+
+// Added content is the invented fact with no number in it: a sentence that
+// says mostly what the source does not, or a name the source never gives.
+func TestCheckAdded(t *testing.T) {
+	notes := "Maya designed the app. I wrote the onboarding copy and ran three user interviews. Sign-ups rose after the launch."
+	cases := []struct {
+		name      string
+		mode      protocol.Mode
+		src, cand string
+		want      []string
+	}{
+		{"invented story", protocol.ModeDraft, notes,
+			"I wrote the onboarding copy. Late one night, a frustrated customer emailed our founder and changed how the whole company thinks about design.",
+			[]string{"content_added:c:Late one night, a frustrated customer emailed our founder and changed how the whole company thinks about design."}},
+		{"invented reason", protocol.ModeEdit, "The release slipped by a week.",
+			"The release slipped by a week because the security review uncovered problems in the payment module.",
+			[]string{"content_added:c:The release slipped by a week because the security review uncovered problems in the payment module."}},
+		{"faithful expansion", protocol.ModeDraft, notes,
+			"Maya designed the app, and I wrote the onboarding copy. I also ran three user interviews. After the launch, sign-ups rose.", nil},
+		{"courtesy line", protocol.ModeDraft, "Can't make today's call. Ask for Thursday.",
+			"Thanks for your patience, and sorry for the late notice. I can't make today's call. Could we move it to Thursday?", nil},
+		{"related word forms", protocol.ModeEdit, "We agreed to simplify the installer for Italian users after testing.",
+			"After the tests, there was agreement on a simpler installation for users in Italy.", nil},
+		{"new name", protocol.ModeDraft, notes, "Maya designed the app with help from Stripe, and I wrote the onboarding copy.",
+			[]string{"name_added:c:Stripe"}},
+		{"new two-word name", protocol.ModeDraft, notes, "I wrote the onboarding copy for Acme Analytics.",
+			[]string{"name_added:c:Acme Analytics"}},
+		{"name from the source in another case", protocol.ModeEdit, "we deploy with github actions", "We deploy with GitHub Actions.", nil},
+		{"possessive and compound of a source name", protocol.ModeEdit, "The startup is in Boulder.", "It is a Boulder-based startup, and Boulder's rents are high.", nil},
+		{"longer form of a source word", protocol.ModeEdit, "It runs on a Mac.", "It runs on a MacBook.", nil},
+		{"sentence start is not a name", protocol.ModeEdit, "The parser is slow.", "Parsing is slow. Honestly, the parser is slow.", nil},
+		{"after a colon", protocol.ModeEdit, "The result is that the deploy failed.", "Result: Deploy failed.", nil},
+		{"weekday and month", protocol.ModeEdit, "We meet next week.", "We meet on Tuesday in March.",
+			[]string{"time_missing:s:next week", "time_changed:c:Tuesday", "time_changed:c:March"}},
+		{"title-case heading", protocol.ModeEdit, "Notes on how it works.", "How It Works\nNotes on how it works.", nil},
+		{"other scripts are not judged", protocol.ModeEdit, "Созвон с клиентом в четверг.",
+			"Привет! Созвон с нашим новым важным клиентом из Казани пройдёт в четверг.", nil},
+	}
+	for _, c := range cases {
+		r := request(c.mode, c.src, c.cand)
+		if got := summary(r, Check(r)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check(%q) = %q, want %q", c.name, c.cand, got, c.want)
+		}
+	}
+}
+
+// The courtesy list is matched against stems, so each word a polite line
+// uses must reduce to an entry.
+func TestCourtesyStems(t *testing.T) {
+	for w := range strings.FieldsSeq("thanks sorry apologies apologize apologise appreciate grateful glad happy pleased pleasure welcome regards wishes kind kindly patience") {
+		if !inSet(courtesyStems, stem(w)) {
+			t.Errorf("stem(%q) = %q, which courtesyStems lacks", w, stem(w))
+		}
+	}
+}
+
+// A multiplier is an amount: "3x", "3×" and "3 times" are the same claim,
+// and a new or changed one is reported like any other number.
+func TestCheckMultipliers(t *testing.T) {
+	cases := []struct {
+		name, src, cand string
+		want            []string
+	}{
+		{"changed", "The cache made it 3x faster.", "The cache made it 5x faster.", []string{"quantity_missing:s:3x", "quantity_changed:c:5x"}},
+		{"invented", "Search got faster.", "Search got 10X faster.", []string{"quantity_changed:c:10X"}},
+		{"same in words", "The cache made it 3 times faster.", "The cache made it 3x faster.", nil},
+		{"same with a sign", "The cache made it three times faster.", "The cache made it 3× faster.", nil},
+		{"a size is not a multiplier", "The screen is 1920x1080.", "The screen is 1920x1080.", nil},
+		{"an error class is not a multiplier", "We saw 4xx errors.", "We saw 4xx errors.", nil},
+	}
+	for _, c := range cases {
+		r := request(protocol.ModeEdit, c.src, c.cand)
+		if got := summary(r, Check(r)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check(%q) = %q, want %q", c.name, c.cand, got, c.want)
+		}
+	}
+}
+
+// These cases come from answers real hosts wrote from notes: each was
+// faithful and still drew a review, or was wrong and drew none.
+func TestCheckHostAnswers(t *testing.T) {
+	queue := "Option A, managed queue: $310 a month at current load, no servers to run, maximum message size 256 KB, setup about 2 days. Our messages are about 4 KB."
+	cases := []struct {
+		name      string
+		mode      protocol.Mode
+		src, cand string
+		want      []string
+	}{
+		{"a metric word binds its own amount", protocol.ModeDraft, queue,
+			"Option A costs $310 a month at current load. Setup takes about 2 days. Our messages are about 4 KB, and its maximum message size is 256 KB.", nil},
+		{"a metric moved to another amount", protocol.ModeDraft, queue,
+			"Option A allows a maximum of $310 a month.", []string{"scope_changed:c:$310"}},
+		{"sentences merged into one", protocol.ModeDraft, "A heap profile shows most live memory in the thumbnail cache. The cache has no size limit.",
+			"The heap profile puts most live memory in the thumbnail cache, and that cache has no size limit.", nil},
+		{"a merge that drops the negation", protocol.ModeDraft, "A heap profile shows most live memory in the thumbnail cache. The cache has no size limit.",
+			"The heap profile puts most live memory in the thumbnail cache, and that cache has a size limit.",
+			[]string{"polarity_changed:c:The heap profile puts most live memory in the thumbnail cache, and that cache has a size limit."}},
+		{"an answer to a question", protocol.ModeDraft, "Did you finish the migration? Step 5 is not done.",
+			"No, the migration is not finished. Step 5 is not done.", nil},
+		{"a question rewritten as its opposite", protocol.ModeEdit, "Could you review this by Friday?", "Could you not review this by Friday?",
+			[]string{"polarity_changed:c:Could you not review this by Friday?"}},
+		{"advice is not a claim", protocol.ModeDraft, "The test covered 2 hours.", "The test covered 2 hours. I would run a longer test.", nil},
+		{"a count of the list that follows", protocol.ModeDraft, "The test was short. The renderer was not tested.",
+			"Two gaps:\n- The test was short.\n- The renderer was not tested.", nil},
+		{"a count that disagrees with its list", protocol.ModeDraft, "The test was short. The renderer was not tested.",
+			"Three gaps:\n- The test was short.\n- The renderer was not tested.", []string{"quantity_changed:c:Three"}},
+		{"numbered lines", protocol.ModeDraft, "Renew the password. Rerun the job.", "1. Renew the password.\n2. Rerun the job.", nil},
+		{"an amount said twice", protocol.ModeDraft, "A patch adds a limit of 500 entries. The load test ran for 2 hours.",
+			"A patch adds a limit of 500 entries, and the load test ran for 2 hours. With the 500 entries limit, memory stayed flat.", nil},
+		{"a compound states the same amount", protocol.ModeDraft, "The password rotates every 90 days. The pilot ran for 3 weeks.",
+			"After the 3-week pilot, we kept the 90-day rotation.", nil},
+		{"a compound with another amount", protocol.ModeDraft, "The password rotates every 90 days.", "We kept the 30-day rotation.",
+			[]string{"quantity_changed:c:30-day"}},
+		{"an environment in a later clause", protocol.ModeDraft, "A patch adds a limit of 500 entries. Old entries are freed. Run a test in production next.",
+			"Check the limit of 500 entries, confirm that old entries are freed, and then run a test in production.", nil},
+		{"a step number is a label", protocol.ModeDraft,
+			"Step 1, the backup, is finished. Step 4 is finished on staging and production. Step 5, dropping the old columns, is blocked.",
+			"Steps 1 to 4 are complete. Step 5, dropping the old columns, is blocked.", nil},
+		{"a changed step number", protocol.ModeEdit, "Step 5 is blocked.", "Step 4 is blocked.", []string{"quantity_missing:s:5", "quantity_changed:c:4"}},
+		{"contributed is helped", protocol.ModeEdit, "I helped with the rollout and wrote the rollback checks.",
+			"I contributed to the rollout and wrote the rollback checks.", nil},
+		{"co-led is more than helped", protocol.ModeEdit, "I helped with the rollout.", "I co-led the rollout.", []string{"actor_changed:c:co-led"}},
+		{"led is more than co-led", protocol.ModeEdit, "I co-led the rollout.", "I led the rollout.", []string{"actor_changed:c:led"}},
+		{"the verb mean is not a metric", protocol.ModeEdit, "Here is what I mean: they optimize for learning.", "They optimize for learning.", nil},
+	}
+	for _, c := range cases {
+		r := request(c.mode, c.src, c.cand)
+		if got := summary(r, Check(r)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Check(%q) = %q, want %q", c.name, c.cand, got, c.want)
 		}
 	}
 }

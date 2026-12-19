@@ -11,17 +11,21 @@ import (
 
 // Stock phrases are notes, never reviews: a familiar phrase is a prompt to
 // reread the passage, not evidence of who wrote it. Only phrases the
-// candidate adds are reported.
+// candidate adds are reported. The lists are written folded, in upper case,
+// as text.Fold spells them, so no phrase is prepared at run time.
 const (
-	stockOpenings = "certainly!|absolutely!|sure!|of course!|great question|here's a polished version|" +
-		"here is a polished version|here's a revised version|here is a revised version|here's the revised|" +
-		"here's a rewritten|i hope this message finds you well|i hope this email finds you well|" +
-		"i hope you're doing well|i hope you are doing well"
-	stockPhrases = "in today's fast-paced world|delve into|game-changer|game changer|game-changing|" +
-		"thrilled to announce|excited to announce|thrilled to share|excited to share|let's dive in|" +
-		"it's important to note|it is important to note|a testament to|navigate the complexities|" +
-		"rich tapestry|embark on a journey|unlock the power|cutting-edge|world-class|seamlessly|synergy|" +
-		"incredible journey|humbled and honored|without further ado|at the end of the day"
+	stockOpenings = "CERTAINLY!|ABSOLUTELY!|SURE!|OF COURSE!|GREAT QUESTION|HERE'S A POLISHED VERSION|" +
+		"HERE IS A POLISHED VERSION|HERE'S A REVISED VERSION|HERE IS A REVISED VERSION|HERE'S THE REVISED|" +
+		"HERE'S A REWRITTEN|I HOPE THIS MESSAGE FINDS YOU WELL|I HOPE THIS EMAIL FINDS YOU WELL|" +
+		"I HOPE YOU'RE DOING WELL|I HOPE YOU ARE DOING WELL"
+	stockPhrases = "IN TODAY'S FAST-PACED WORLD|DELVE INTO|GAME-CHANGER|GAME CHANGER|GAME-CHANGING|" +
+		"THRILLED TO ANNOUNCE|EXCITED TO ANNOUNCE|THRILLED TO SHARE|EXCITED TO SHARE|LET'S DIVE IN|" +
+		"IT'S IMPORTANT TO NOTE|IT IS IMPORTANT TO NOTE|A TESTAMENT TO|NAVIGATE THE COMPLEXITIES|" +
+		"RICH TAPESTRY|EMBARK ON A JOURNEY|UNLOCK THE POWER|CUTTING-EDGE|WORLD-CLASS|SEAMLESSLY|SYNERGY|" +
+		"INCREDIBLE JOURNEY|HUMBLED AND HONORED|WITHOUT FURTHER ADO|AT THE END OF THE DAY|" +
+		"HERE'S THE THING|LET THAT SINK IN|THE UNCOMFORTABLE TRUTH|IT'S WORTH NOTING|IT IS WORTH NOTING|" +
+		"PLAYS A CRUCIAL ROLE|PLAYS A PIVOTAL ROLE|IN TODAY'S DIGITAL AGE|EVER-EVOLVING|I HOPE THIS HELPS|" +
+		"LET ME KNOW IF YOU'D LIKE"
 )
 
 func stock(src, cand text.Folded, candProse string) []protocol.Finding {
@@ -74,11 +78,12 @@ var stockContrast = regexp.MustCompile(`(?i)\bnot just\b[^.!?\n]{1,60}?,?\s+(?:b
 	`\b(?:it|this|that)\s+(?:isn['’]t|is not|wasn['’]t|was not)\b[^.,;!?\n]{1,40}[,;]\s*(?:it['’]s|it is|it was)\b|` +
 	`\bfeels?\s+like\b[^.!?\n]{1,40},\s*but\s+(?:it['’]s|it is)\b`)
 
-// findPhrase matches case-insensitively, with either apostrophe.
+// findPhrase matches a folded phrase case-insensitively, with either
+// apostrophe.
 func findPhrase(s text.Folded, phrase string) []text.Span {
-	out := s.Find(phrase)
-	if curly := strings.ReplaceAll(phrase, "'", "’"); curly != phrase {
-		out = append(out, s.Find(curly)...)
+	out := s.FindFolded(phrase)
+	if strings.Contains(phrase, "'") {
+		out = append(out, s.FindFolded(strings.ReplaceAll(phrase, "'", "’"))...)
 	}
 	return out
 }

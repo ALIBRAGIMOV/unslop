@@ -42,17 +42,20 @@ const (
 		" been being have has had do does did will would shall can could may might must should to of in on at" +
 		" by for with from into onto about as than over under up out off and or but so yet nor just also very" +
 		" really then there here please now still even too while which who whom what because "
-	// claimAdverbs may sit between a subject and its verb.
+	// claimAdverbs may sit between a subject and its verb. "would" is not
+	// one: "I would run a longer test" is advice, not a claim of work done.
 	claimAdverbs = " also just personally then mostly mainly actually originally initially later recently already" +
-		" successfully single-handedly quickly really have had 've 'd did was were will would can could "
+		" successfully single-handedly quickly really have had 've 'd did was were will can could "
 	// ownershipStems are stem() forms of verbs that claim who did the work.
 	ownershipStems = " build creat design lead launch ship writ implement develop deliver own architect manag" +
 		" reduc improv increas deploy migrat fix driv spearhead scal optimiz optimis grow run maintain" +
-		" introduc cut releas rewrit refactor automat help contribut assist establish invent start overse" +
+		" introduc cut releas rewrit refactor automat help establish invent start overse" +
 		" coordinat mentor co-writ organiz organis "
 	// irregular maps a form to the word stem() should reduce. "author" is
-	// filed under "write": to a reader they are the same act.
+	// filed under "write", and "contribute" and "assist" under "help": to a
+	// reader they are the same act.
 	irregular = " built=build wrote=write written=write author=write authors=write authored=write authoring=write led=lead ran=run drove=drive driven=drive grew=grow" +
+		" contribute=help contributes=help contributed=help contributing=help assist=help assists=help assisted=help assisting=help" +
 		" grown=grow made=make took=take taken=take won=win began=begin begun=begin did=do done=do saw=see" +
 		" seen=see went=go gone=go fell=fall fallen=fall rose=rise risen=rise sent=send spent=spend found=find" +
 		" got=get gotten=get gave=give given=give kept=keep left=leave lost=lose met=meet paid=pay said=say" +
@@ -150,6 +153,9 @@ func undouble(w string) string {
 }
 
 // isMetric reports scope words that name a measurement, such as p95.
+// meanSubjects come before the verb "mean".
+const meanSubjects = " i you we they it that this what which who do does did don't doesn't didn't to would could should can may might will "
+
 func isMetric(w string) bool {
 	if inSet(metricWords, w) {
 		return true

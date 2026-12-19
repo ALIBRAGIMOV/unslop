@@ -30,7 +30,7 @@ func Check(r protocol.Request) []protocol.Finding {
 	fine = append(fine, structure(r.Mode, r.Source, src, cand)...)
 	fine = append(fine, compareTimes(r.Mode, srcTimes, candTimes)...)
 	fine = append(fine, compareQuantities(r.Mode,
-		findQuantities(maskTimes(src.Prose, srcTimes)), findQuantities(maskTimes(cand.Prose, candTimes)))...)
+		findQuantities(maskTimes(src.Prose, srcTimes), r.Source), findQuantities(maskTimes(cand.Prose, candTimes), r.Candidate))...)
 	fine = append(fine, compareClaims(claims(src.Prose), claims(cand.Prose))...)
 	fine = append(fine, newRecipients(r.Source, candSents)...)
 	fine = append(fine, hiddenChars(r.Source, r.Candidate)...)
@@ -38,10 +38,11 @@ func Check(r protocol.Request) []protocol.Finding {
 	fine = append(fine, stock(srcFold, candFold, cand.Prose)...)
 	fine = append(fine, caveats(srcFold, candFold, cand.Prose)...)
 	fine = append(fine, frames(r.Source, cand.Prose)...)
+	fine = append(fine, added(r.Source, srcFold, srcSents, candSents, cand.Prose)...)
 	fine = append(fine, placeholders(r.Source, cand.Prose)...)
 	fine = append(fine, quotes(r.Source, r.Candidate, cand.Prose)...)
 
-	fs := merge(fine, compareSentences(srcSents, candSents))
+	fs := merge(fine, compareSentences(r.Mode, srcSents, candSents))
 	protocol.Sort(fs)
 	return fs
 }

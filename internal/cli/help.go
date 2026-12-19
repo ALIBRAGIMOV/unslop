@@ -20,7 +20,9 @@ const checkHelp = `Usage: unslop check [--offset N] < request.json
 Compares "candidate" with the immutable "source" and returns located findings.
 It compares who did what, amounts and units, dates and times, negation,
 conditions, qualifiers, the strength of a claim, quotations, recipients,
-links, code and the locks below. Notes, which never change the status, mark
+links, code and the locks below. It reviews what the candidate adds: a name
+the source never gives, and a sentence whose content is mostly not in the
+source. Notes, which never change the status, mark
 what the candidate adds that is hard to follow: a stock phrase, a chain of
 labels such as "plan -> draft -> check", and a third caveat.
 

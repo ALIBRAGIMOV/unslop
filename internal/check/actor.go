@@ -1,6 +1,7 @@
 package check
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -29,8 +30,13 @@ func claims(prose string) []claim {
 		toks := text.Tokens(prose, sp)
 		inSentence := false
 		for i, t := range toks {
-			st := stem(normWord(t.Text))
-			if !inSet(ownershipStems, st) {
+			w := normWord(t.Text)
+			st := stem(w)
+			// "co-led" shares the work: its own claim, more than "helped
+			// with" and less than "led".
+			if rest, joint := strings.CutPrefix(w, "co-"); joint && inSet(ownershipStems, stem(rest)) {
+				st = "co-" + stem(rest)
+			} else if !inSet(ownershipStems, st) {
 				continue
 			}
 			switch {

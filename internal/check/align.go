@@ -28,8 +28,11 @@ type sentence struct {
 	strong    []string // stems of words that raise a claim's strength
 	scope     []string // environment, metric and quantifier words, sorted, with repeats
 	recips    []text.Token
-	whole     []string // every scope word in the whole text, with repeats
-	strongAll []string // every strong stem in the whole text
+	names     []text.Token // capitalised content words inside a clause
+	lower     int          // content words after the first that are not capitalised
+	ask       bool         // the sentence is a question
+	whole     []string     // every scope word in the whole text, with repeats
+	strongAll []string     // every strong stem in the whole text
 }
 
 // sentences reads every sentence of prose. Words inside the skip spans,
@@ -53,6 +56,7 @@ func sentences(prose string, skip []text.Span) []sentence {
 func readSentence(prose string, sp text.Span, skip []text.Span) sentence {
 	toks := text.Tokens(prose, sp)
 	s := sentence{span: sp, content: map[string]bool{}, recips: recipients(prose, toks, skip)}
+	s.ask = strings.HasSuffix(strings.TrimRight(prose[sp.Start:sp.End], "\"')]’”*_ "), "?")
 	for i, t := range toks {
 		w := normWord(t.Text)
 		switch {
@@ -66,10 +70,17 @@ func readSentence(prose string, sp text.Span, skip []text.Span) sentence {
 			s.hedged = true
 		case inSet(qualifierWords, w) && !beforeNumber(toks, i):
 			s.quals = append(s.quals, w)
-		case inSet(envWords, w) || inSet(quantifierWords, w) || isMetric(w):
+		case inSet(envWords, w) || inSet(quantifierWords, w) || metricAt(toks, i):
 			s.scope = append(s.scope, w)
 		case isContent(w):
 			s.readContent(toks, i, w)
+			switch {
+			case i == 0 || isRecipient(s.recips, t):
+			case properNoun(prose, toks, i):
+				s.names = append(s.names, t)
+			case !isName(t.Text):
+				s.lower++
+			}
 		}
 	}
 	s.conds, s.order, s.quals = unique(s.conds), unique(s.order), unique(s.quals)
@@ -90,6 +101,16 @@ func (s *sentence) readContent(toks []text.Token, i int, w string) {
 	case !isRecipient(s.recips, toks[i]) && !inSet(conditionWords, w) && !inSet(qualifierWords, w):
 		s.content[st] = true
 	}
+}
+
+// metricAt reports a metric word at token i. "Mean" after a subject or an
+// auxiliary is the verb, as in "what I mean".
+func metricAt(toks []text.Token, i int) bool {
+	w := normWord(toks[i].Text)
+	if !isMetric(w) {
+		return false
+	}
+	return w != "mean" || i == 0 || !inSet(meanSubjects, normWord(toks[i-1].Text))
 }
 
 // conditional reports a word that sets a condition. "What if" opens a
@@ -262,10 +283,12 @@ func cues() []cue {
 
 // scopeAdded reports a scope word the candidate sentence uses more often
 // than all its merged source sentences together: staging becoming
-// production, or most becoming a second few.
+// production, or most becoming a second few. A word the whole source has
+// as often only moved in from another sentence.
 func scopeAdded(c sentence, merged []*sentence) bool {
 	for _, w := range c.scope {
-		if count(c.scope, w) > sum(merged, func(m *sentence) int { return count(m.scope, w) }) {
+		if count(c.scope, w) > sum(merged, func(m *sentence) int { return count(m.scope, w) }) &&
+			count(c.whole, w) > count(merged[0].whole, w) {
 			return true
 		}
 	}
@@ -339,7 +362,7 @@ func names(recips []text.Token) []string {
 // that share the most content words (Jaccard), and reports a cue only when
 // every equally good match disagrees with the source. An inverted index
 // keeps this near linear: only sentences that share a word are scored.
-func compareSentences(src, cand []sentence) []protocol.Finding {
+func compareSentences(mode protocol.Mode, src, cand []sentence) []protocol.Finding {
 	index := map[string][]int{}
 	for i, c := range cand {
 		for w := range c.content {
@@ -349,9 +372,10 @@ func compareSentences(src, cand []sentence) []protocol.Finding {
 	best := make([][]int, len(src))
 	merged := make([][]*sentence, len(cand))
 	shared := make([]int, len(cand))
+	var touched []int // reused: each source sentence only reads it
 	for si := range src {
 		s := &src[si]
-		var touched []int
+		touched = touched[:0]
 		for w := range s.content {
 			for _, i := range index[w] {
 				if shared[i] == 0 {
@@ -371,8 +395,8 @@ func compareSentences(src, cand []sentence) []protocol.Finding {
 	}
 	var out []protocol.Finding
 	for si, s := range src {
-		if len(best[si]) == 0 {
-			continue
+		if len(best[si]) == 0 || mode == protocol.ModeDraft && s.ask && !cand[best[si][0]].ask {
+			continue // in a draft, a statement that answers a question in the notes owes nothing to its wording
 		}
 		for _, k := range cues() {
 			if allDiffer(k, s, cand, merged, best[si]) {
@@ -386,13 +410,17 @@ func compareSentences(src, cand []sentence) []protocol.Finding {
 // bestMatches returns the indexes of the candidate sentences with the
 // highest overlap. A match needs minOverlap, or, for a shortened sentence
 // whose every word comes from the source sentence, a third of it: "Deploy
-// on Monday." still answers to "If QA approves, deploy on Monday."
+// on Monday." still answers to "If QA approves, deploy on Monday." A source
+// sentence of two words or more that went whole into a longer candidate
+// sentence matches it too: "The cache has no size limit." is part of "Most
+// memory is in the cache, and the cache has no size limit."
 func bestMatches(s sentence, cand []sentence, shared, touched []int) []int {
 	top := 0.0
 	var best []int
 	for _, i := range touched {
 		o := float64(shared[i]) / float64(len(s.content)+len(cand[i].content)-shared[i])
-		if o < minOverlap && (o < 1.0/3 || shared[i] < len(cand[i].content)) {
+		absorbed := shared[i] >= 2 && shared[i] == len(s.content)
+		if o < minOverlap && (o < 1.0/3 || shared[i] < len(cand[i].content)) && !absorbed {
 			continue
 		}
 		switch {

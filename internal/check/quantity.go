@@ -70,26 +70,106 @@ func (q quantity) keyed() quantity {
 }
 
 // findQuantities reads every amount in prose. Times must already be
-// masked, so that "6 January" is not also the number 6.
-func findQuantities(prose string) []quantity {
+// masked, so that "6 January" is not also the number 6. raw is the text
+// prose was made from, with the same offsets; it still shows list markers.
+func findQuantities(prose, raw string) []quantity {
 	var out []quantity
 	for _, sent := range text.Sentences(prose) {
 		toks := text.Tokens(prose, sent)
+		first := len(out)
 		for _, q := range append(digitQuantities(prose, sent), wordQuantities(toks)...) {
-			q.quals, q.role = qualifiersBefore(prose, toks, q.span.Start)
-			q.scope = bindScope(toks, q.span.Start)
-			out = append(out, q.keyed())
+			if announcesList(raw, sent, q) {
+				continue
+			}
+			if numbersAThing(toks, out[first:], q) {
+				q.dim = "label" // "step 4" names a step: it has no qualifier and no environment
+			} else {
+				q.quals, q.role = qualifiersBefore(prose, toks, q.span.Start)
+			}
+			out = append(out, q)
+		}
+		for i := first; i < len(out); i++ {
+			if out[i].dim != "label" {
+				out[i].scope = bindScope(prose, toks, out[first:], i-first)
+			}
+			out[i] = out[i].keyed()
 		}
 	}
 	slices.SortFunc(out, func(a, b quantity) int { return a.span.Start - b.span.Start })
 	return out
 }
 
-// bindScope ties an amount to the nearest environment word and the nearest
-// metric word in its sentence, preferring the earlier word on a tie, so in
-// "two timeouts in staging, but no production data" the count belongs to
-// staging.
-func bindScope(toks []text.Token, at int) string {
+// labelWords come before a number that names a thing instead of counting.
+const labelWords = " step steps phase phases stage stages option options part parts item items figure figures table tables" +
+	" section sections chapter chapters page pages line lines rule rules version versions task tasks point points "
+
+// numbersAThing reports a bare number that names something: "step 4", or
+// the end of "steps 1 to 4". earlier holds the sentence's amounts so far.
+func numbersAThing(toks []text.Token, earlier []quantity, q quantity) bool {
+	if q.dim != "count" || q.unit != "" {
+		return false
+	}
+	i := 0
+	for i < len(toks) && toks[i].Span.End <= q.span.Start {
+		i++
+	}
+	if i == 0 {
+		return false
+	}
+	prev := normWord(toks[i-1].Text)
+	if inSet(labelWords, prev) {
+		return true
+	}
+	n := len(earlier)
+	return n > 0 && earlier[n-1].dim == "label" && inSet(" to and or through ", prev) &&
+		i >= 2 && toks[i-2].Span.End >= earlier[n-1].span.End && toks[i-2].Span.Start <= earlier[n-1].span.Start
+}
+
+// announcesList reports a count that only says how many list items follow,
+// as in "Three gaps:" before three bullets. It is the writer's structure,
+// not a fact from the source; a count that disagrees with its list stays an
+// amount, and is reported.
+func announcesList(raw string, sent text.Span, q quantity) bool {
+	if q.dim != "count" || q.value == nil || !q.value.IsInt() || !q.value.Num().IsInt64() ||
+		!strings.HasSuffix(strings.TrimRight(raw[:sent.End], " \t*_"), ":") {
+		return false
+	}
+	items := int64(0)
+	for line := range strings.SplitSeq(raw[sent.End:], "\n") {
+		line = strings.TrimLeft(line, " \t>")
+		if line == "" {
+			continue
+		}
+		if !listItem(line) {
+			break
+		}
+		items++
+	}
+	return items > 0 && items == q.value.Num().Int64()
+}
+
+// listItem reports a line that opens with a bullet, or a number and a stop.
+func listItem(line string) bool {
+	if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") || strings.HasPrefix(line, "• ") {
+		return true
+	}
+	n := 0
+	for n < len(line) && isDigit(line[n]) {
+		n++
+	}
+	return n > 0 && n+1 < len(line) && (line[n] == '.' || line[n] == ')') && line[n+1] == ' '
+}
+
+// bindScope ties the amount qs[k] to the nearest environment word and the
+// nearest metric word in its sentence, preferring the earlier word on a tie,
+// so in "two timeouts in staging, but no production data" the count belongs
+// to staging. An environment named after the amount counts only inside the
+// amount's own clause. A metric word describes the amount it stands next to: one
+// before the amount binds unless another amount that is not part of the same
+// change stands between them, and one after it binds within three words, so
+// in "maximum size 256 KB, setup about 2 days" the days are not a maximum.
+func bindScope(prose string, toks []text.Token, qs []quantity, k int) string {
+	at := qs[k].span.Start
 	pos := len(toks)
 	for i, t := range toks {
 		if t.Span.End > at {
@@ -97,22 +177,51 @@ func bindScope(toks []text.Token, at int) string {
 			break
 		}
 	}
-	nearest := func(match func(string) bool) string {
-		best, dist := "", len(toks)+1
-		for i, t := range toks {
-			w := normWord(t.Text)
-			if d := max(pos-i, i-pos); match(w) && (d < dist || d == dist && i < pos) {
-				best, dist = w, d
-			}
-		}
-		return best
+	env, _ := nearestWord(toks, pos, func(i int) bool {
+		return inSet(envWords, normWord(toks[i].Text)) &&
+			(i <= pos || !strings.ContainsAny(prose[qs[k].span.End:toks[i].Span.Start], ",;:—–"))
+	})
+	metric, m := nearestMetric(toks, pos)
+	if metric != "" && !describes(toks, qs, k, m, pos) {
+		metric = ""
 	}
-	env := nearest(func(w string) bool { return inSet(envWords, w) })
-	metric := nearest(isMetric)
 	if env == "" && metric == "" {
 		return ""
 	}
 	return env + "," + metric
+}
+
+// nearestWord returns the word that match accepts nearest to token pos, and
+// its index, preferring the earlier word on a tie.
+func nearestWord(toks []text.Token, pos int, match func(i int) bool) (string, int) {
+	best, where, dist := "", -1, len(toks)+1
+	for i := range toks {
+		if d := max(pos-i, i-pos); match(i) && (d < dist || d == dist && i < pos) {
+			best, where, dist = normWord(toks[i].Text), i, d
+		}
+	}
+	return best, where
+}
+
+func nearestMetric(toks []text.Token, pos int) (string, int) {
+	return nearestWord(toks, pos, func(i int) bool { return metricAt(toks, i) })
+}
+
+// describes reports whether the metric word at token m belongs to qs[k],
+// whose number is at token pos.
+func describes(toks []text.Token, qs []quantity, k, m, pos int) bool {
+	if m > pos {
+		return m-pos <= 3
+	}
+	if qs[k].role != "" {
+		return true // "p95 is 180 ms, down from 260 ms": both ends of one change
+	}
+	for j, q := range qs {
+		if j != k && q.span.Start > toks[m].Span.Start && q.span.Start < qs[k].span.Start {
+			return false
+		}
+	}
+	return true
 }
 
 func digitQuantities(s string, sent text.Span) []quantity {
@@ -125,7 +234,7 @@ func digitQuantities(s string, sent text.Span) []quantity {
 		for j < sent.End && (isDigit(s[j]) || (s[j] == '.' || s[j] == ',') && j+1 < sent.End && isDigit(s[j+1])) {
 			j++
 		}
-		if q, ok := readQuantity(s, sent, i, j); ok {
+		if q, ok := readQuantity(s, sent, i, j); ok && !listMarker(s, i, j) {
 			out = append(out, q)
 		}
 		i = j
@@ -134,6 +243,16 @@ func digitQuantities(s string, sent text.Span) []quantity {
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// listMarker reports a number that only numbers a line: the first thing on
+// its line, followed by a stop and a space, as in "2. Rerun the job".
+func listMarker(s string, i, j int) bool {
+	if j+1 >= len(s) || (s[j] != '.' && s[j] != ')') || s[j+1] != ' ' {
+		return false
+	}
+	line := s[strings.LastIndexByte(s[:i], '\n')+1 : i]
+	return strings.TrimSpace(line) == ""
+}
 
 // numberBoundary rejects digits that continue an identifier or path, as in
 // p95, v2, x86_64, HTTP/2 or 10:30.
@@ -182,6 +301,12 @@ func unitAfter(s string, sent text.Span, j int) (string, text.Span, bool) {
 	if j < sent.End && s[j] == '%' {
 		return "%", text.Span{Start: j, End: j + 1}, true
 	}
+	if strings.HasPrefix(s[j:sent.End], "×") {
+		return "×", text.Span{Start: j, End: j + len("×")}, true
+	}
+	if u, sp, ok := hyphenUnit(s, sent, j); ok {
+		return u, sp, true
+	}
 	k := j
 	for k < sent.End {
 		r, n := utf8.DecodeRuneInString(s[k:sent.End])
@@ -193,6 +318,9 @@ func unitAfter(s string, sent text.Span, j int) (string, text.Span, bool) {
 	if k > j {
 		u := s[j:k]
 		_, _, known := unitOf(u)
+		if (u == "x" || u == "X") && k < sent.End && isDigit(s[k]) {
+			known = false // 1920x1080 is a size, not a multiplier
+		}
 		return u, text.Span{Start: j, End: k}, known
 	}
 	if j+1 < sent.End && s[j] == ' ' {
@@ -210,6 +338,23 @@ func unitAfter(s string, sent text.Span, j int) (string, text.Span, bool) {
 		return s[j+1 : end], text.Span{Start: j + 1, End: end}, true
 	}
 	return "", text.Span{}, true
+}
+
+// hyphenUnit reads the unit of a compound such as "2-hour test" or "90-day
+// rotation", which states the same amount as "2 hours" or "90 days".
+func hyphenUnit(s string, sent text.Span, j int) (string, text.Span, bool) {
+	if j >= sent.End || s[j] != '-' {
+		return "", text.Span{}, false
+	}
+	k := j + 1
+	for k < sent.End && (s[k] >= 'a' && s[k] <= 'z' || s[k] >= 'A' && s[k] <= 'Z') {
+		k++
+	}
+	u := s[j+1 : k]
+	if _, _, known := unitOf(u); !known {
+		return "", text.Span{}, false
+	}
+	return u, text.Span{Start: j + 1, End: k}, true
 }
 
 // parseNumber reads a number exactly, or returns nil when the separators
@@ -328,6 +473,8 @@ func unitOf(u string) (string, *big.Rat, bool) {
 		return "percent", big.NewRat(1, 1), true
 	case "USD", "EUR", "GBP":
 		return "currency:" + u, big.NewRat(1, 1), true
+	case "x", "X", "×", "times":
+		return "times", big.NewRat(1, 1), true // "3x faster" is "3 times faster"
 	}
 	return "", nil, false
 }
@@ -460,11 +607,12 @@ func borrows(bare, full quantity, side []quantity) bool {
 		slices.ContainsFunc(side, func(q quantity) bool { return q.unit != "" && q.dim == full.dim })
 }
 
-// repeats reports an amount identical in value and context to one on the
-// other side: saying it twice, or once instead of twice, is not a change.
+// repeats reports an amount the other side also has, with the same value
+// and environment: saying it twice, or once instead of twice, is not a
+// change, even when the second mention drops an "about".
 func repeats(other []quantity, q quantity) bool {
 	for _, o := range other {
-		if o.keys[0] == q.keys[0] {
+		if o.keys[1] == q.keys[1] {
 			return true
 		}
 	}
