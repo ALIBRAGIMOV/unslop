@@ -37,7 +37,7 @@ const (
 	ownershipStems = " build creat design lead launch ship writ implement develop deliver own architect manag" +
 		" reduc improv increas deploy migrat fix driv spearhead scal optimiz optimis grow run author maintain" +
 		" introduc cut releas rewrit refactor automat help contribut assist establish invent start overse" +
-		" coordinat mentor co-writ "
+		" coordinat mentor co-writ organiz organis "
 	irregular = " built=build wrote=write written=write led=lead ran=run drove=drive driven=drive grew=grow" +
 		" grown=grow made=make took=take taken=take won=win began=begin begun=begin did=do done=do saw=see" +
 		" seen=see went=go gone=go fell=fall fallen=fall rose=rise risen=rise sent=send spent=spend found=find" +

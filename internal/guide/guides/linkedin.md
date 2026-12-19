@@ -11,5 +11,5 @@ Open with the observation that changed the writer's mind, then the evidence, the
 | Keep | Correct |
 | --- | --- |
 | A measured observation and its limitation | Turn "Go made the AI faster" into "The local check took about 13 ms at the median" only when that is the measured operation. |
-| "That broke 10 of my 14 test cases." | "Game-changing results" says nothing a reader can check. |
-| "Now I want the CLI to show exactly what it would remove." | Cut the closing lesson if the post already made the point. |
+| "Two of our five pilot stores sold out by noon." | "Game-changing results" says nothing a reader can check. |
+| "Next month we test it in three more stores." | Cut the closing lesson if the post already made the point. |

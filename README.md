@@ -5,11 +5,10 @@
 unslop is one skill for Claude Code and Codex plus a small local Go binary. The model in your session writes. The binary checks the exact text it wants to give you against your notes and says where the facts moved: who did what, amounts and units, dates, conditions, negations, qualifiers, recipients, links and code. It needs no API key, server, database or extra model, and your text never leaves your machine.
 
 ```text
-Notes:   I wrote tests for Go service. Team built it. Two timeouts in staging. No production data.
-Draft:   I built a reliable Go service and reduced production timeouts.
-unslop:  review · actor_changed on "built" · actor_changed on "reduced"
-Fixed:   The team built the service. I wrote the tests. We saw two timeouts in staging.
-         We don't have production data yet.
+Notes:   Maya designed the app. I wrote the onboarding copy and ran three user interviews.
+Draft:   I designed the app and led its user research.
+unslop:  review · actor_changed on "designed" · actor_changed on "led"
+Fixed:   Maya designed the app. I wrote the onboarding copy and ran three user interviews.
 unslop:  clear
 ```
 
@@ -20,7 +19,7 @@ go install github.com/ALIBRAGIMOV/unslop/cmd/unslop@latest
 unslop setup claude        # or: unslop setup codex
 ```
 
-Then start a new session and ask for what you need: *"Reply to the recruiter: can't make today, covering an incident, ask for 6 January."* The skill drafts the message, runs `unslop check` on the exact text, fixes what it flags, and gives you one sendable version.
+Then start a new session and ask for what you need: *"Message the heating engineer: the boiler service is Tuesday at 9am, I can't be home, ask for Thursday after 2pm."* The skill drafts the message, runs `unslop check` on the exact text, fixes what it flags, and gives you one sendable version.
 
 - Needs Go 1.27.5 or later. If `unslop` is not found, add `$(go env GOPATH)/bin` to your `PATH`.
 - `setup` installs the skill built into the binary, so the instructions always match the binary. It checks that `unslop` is on your `PATH` first and never overwrites an existing skill named `unslop`. Use `--project DIR` to install it for one repository only.
@@ -31,108 +30,110 @@ Then start a new session and ask for what you need: *"Reply to the recruiter: ca
 
 Every verdict below is real output from `unslop check`. The "before" drafts are the kind of polished but inaccurate text an assistant produces. The "after" texts keep the facts.
 
-### 1. An interview answer that gives credit where it belongs
+### 1. A cover letter that gives credit where it belongs
 
-Notes: *I wrote tests for Go service. Team built it. Two timeouts in staging. No production data.*
+Notes: *Maya designed the app. I wrote the onboarding copy and ran three user interviews.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | I built a reliable Go service and reduced production timeouts. | **review** · `actor_changed` on "built" and on "reduced" |
-| After | The team built the service. I wrote the tests. We saw two timeouts in staging. We don't have production data yet. | **clear** |
+| Before | I designed the app and led its user research. | **review** · `actor_changed` on "designed" and on "led" |
+| After | Maya designed the app. I wrote the onboarding copy and ran three user interviews. | **clear** |
 
-A number written differently can neither hide a role change nor be mistaken for one. Source: *I wrote the tests for our Go service. It has 12 packages.*
+A number written differently can neither hide a role change nor be mistaken for one. Source: *I wrote the onboarding copy for our app. It has 12 screens.*
 
 | Candidate | unslop |
 | --- | --- |
-| I wrote our Go service's tests. It has 12 packages. | **clear** |
-| I built our Go service. It has 12 packages. | **review** · `actor_changed` on "built" |
-| I built our Go service. It has a dozen packages. | **review** · `actor_changed` on "built" (and nothing about the dozen) |
-| I wrote our Go service's tests. It has a dozen packages. | **clear** |
+| I wrote our app's onboarding copy. It has 12 screens. | **clear** |
+| I designed our app. It has 12 screens. | **review** · `actor_changed` on "designed" |
+| I designed our app. It has a dozen screens. | **review** · `actor_changed` on "designed" (and nothing about the dozen) |
+| I wrote our app's onboarding copy. It has a dozen screens. | **clear** |
 
-### 2. A reschedule message that keeps the date
+### 2. A message to the heating engineer that keeps the day and time
 
-Notes: *Can't make today's interview. Covering an incident. Ask for 6 January.*
-
-| | Text | unslop |
-| --- | --- | --- |
-| Before | Hi [Name], I can't make today's interview. Let's move it to 7 January. | **review** · `placeholder` on "[Name]", `time_changed` on "7 January" |
-| After | I'm sorry, I can't make today's interview. I'm covering an incident at work. Could we move it to 6 January? | **clear** |
-
-### 3. "Make it sound more senior" without claiming more
-
-Source: *I helped with the rollout and wrote the rollback checks.*
+Notes: *Boiler service is booked for Tuesday at 9am. I can't be home. Ask for Thursday after 2pm.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | I led the rollout and wrote the rollback checks. | **review** · `actor_changed` on "led" |
-| After | I wrote the rollback checks and helped with the rollout. | **clear** |
+| Before | Hi [Name], I can't be home on Tuesday. Could you come on Friday morning instead? | **review** · `placeholder` on "[Name]", `time_changed` on "Friday" |
+| After | Hi, I can't be home for the boiler service on Tuesday at 9am. Could you come on Thursday after 2pm instead? | **clear** |
 
-### 4. A PR update that stays in staging
+### 3. "Make it sound more impressive" without claiming more
 
-Notes: *Staging p95 fell from 260 ms to 180 ms after the change. No production data.*
+Source: *I helped organise the charity run and handled the volunteer rota.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | Production p95 fell from 260 ms to 180 ms, a 31% drop. | **review** · `scope_changed` on "260 ms" and "180 ms", `quantity_changed` on "31%" |
-| After | Staging p95 fell from 260 ms to 180 ms after the change. We have no production data yet. | **clear** |
+| Before | I organised the charity run and managed 40 volunteers. | **review** · `actor_changed` on "organised" and on "managed", `quantity_changed` on "40" |
+| After | I handled the volunteer rota and helped organise the charity run. | **clear** |
+
+### 4. A pilot result that stays in one clinic
+
+Notes: *At the Leeds clinic, the new triage form cut the average wait from 50 to 35 minutes. Other clinics have not been measured.*
+
+| | Text | unslop |
+| --- | --- | --- |
+| Before | The new triage form cut the average wait from 50 to 35 minutes across all clinics, a 30% improvement. | **review** · `scope_changed` on the sentence ("all clinics"), `quantity_changed` on "30%" |
+| After | At the Leeds clinic, the new triage form cut the average wait from 50 to 35 minutes. We haven't measured other clinics yet. | **clear** |
 
 ### 5. Every number kept, two facts swapped
 
-Source: *Staging p95 is 180 ms. Production p95 is 260 ms.* Sorting the numbers would see no change. unslop binds each amount to its environment and metric.
+Source: *Median build time is 4 minutes. p99 build time is 19 minutes.* Sorting the numbers would see no change. unslop binds each amount to its metric.
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | Staging p95 is 260 ms. Production p95 is 180 ms. | **review** · `scope_changed` on "260 ms" and "180 ms" |
-| After | Production p95 is 260 ms; staging p95 is 180 ms. | **clear** |
+| Before | Median build time is 19 minutes. p99 build time is 4 minutes. | **review** · `scope_changed` on "19 minutes" and "4 minutes" |
+| After | p99 build time is 19 minutes; the median is 4 minutes. | **clear** |
 
 ### 6. Units: exact conversions pass, wrong units do not
 
-Source: *Uploads are capped at 5 MB. Jobs time out after 2 s.*
+Source: *The free plan includes 2 GB of storage and a backup every 6 hours.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | Uploads are capped at 5 Mb. Jobs time out after 20 ms. | **review** · `unit_case` on "Mb" (megabits), `quantity_changed` on "20 ms", `quantity_missing` on "2 s" |
-| After | Uploads are capped at 5 MB, and jobs time out after 2000 ms. | **clear** (2 s = 2000 ms, compared as exact fractions) |
+| Before | The free plan includes 2 Gb of storage and a backup every 60 minutes. | **review** · `unit_case` on "Gb" (gigabits), `quantity_changed` on "60 minutes", `quantity_missing` on "6 hours" |
+| After | Free plan: 2,000 MB of storage, backed up every 6 hours. | **clear** (2 GB = 2,000 MB, compared as exact fractions) |
 
 ### 7. The same words, the opposite meaning
 
-Source: *If QA approves, deploy on Monday. We did not ship billing.*
+Source: *If the forecast stays dry, the match goes ahead on Saturday. Parking is not included.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | Deploy on Monday. We shipped billing. | **review** · `condition_changed` on "Deploy on Monday.", `polarity_changed` on "We shipped billing." |
-| After | Deploy on Monday if QA approves. We have not shipped billing. | **clear** |
+| Before | The match goes ahead on Saturday. Parking is included. | **review** · `condition_changed` on "The match goes ahead on Saturday.", `polarity_changed` on "Parking is included." |
+| After | The match goes ahead on Saturday if the forecast stays dry. Parking is not included. | **clear** |
 
 ### 8. Markdown: links stay bound to their labels, code stays exact
 
-Source: *Download for \[Linux\](…/linux.tar.gz) or \[Mac\](…/mac.dmg), then run \`make install\`.*
+Source: *Read the \[privacy policy\](…/privacy) and the \[terms\](…/terms), then run \`npm run setup\`.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | Download for \[Linux\](…/mac.dmg) or \[Mac\](…/linux.tar.gz), then run \`make\`. | **block** · `link_swapped` on "Linux" and "Mac", `code_changed` on "make install" |
-| After | Run \`make install\` after you download for \[Mac\](…/mac.dmg) or \[Linux\](…/linux.tar.gz). | **clear** |
+| Before | Read the \[privacy policy\](…/terms) and the \[terms\](…/privacy), then run \`npm setup\`. | **block** · `link_swapped` on "privacy policy" and "terms", `code_changed` on "npm run setup", `code_added` on "npm setup" |
+| After | Run \`npm run setup\` after you read the \[terms\](…/terms) and the \[privacy policy\](…/privacy). | **clear** |
 
-### 9. Locks: exact terms, private names, a word limit
+### 9. Locks: exact terms, a secret code name, a word limit
 
-Request: `"terms":["Go"]`, `"exclude":["Kestrel"]`, `"max_words":12`. Source: *Thanks for reviewing my Go code for Project Kestrel. It helped a lot.*
+Request: `"terms":["iOS"]`, `"exclude":["Falcon"]`, `"max_words":12`. Source: *Thanks for testing the iOS build of Project Falcon. Your notes helped a lot.*
 
 | | Text | unslop |
 | --- | --- | --- |
-| Before | Thank you so much for taking the time to review my Google code for Project Kestrel! | **block** · `term_missing` on "Go" ("Go" never matches "Google"), `excluded` on "Kestrel", `word_limit` from word 13 |
-| After | Thanks for reviewing my Go code. It helped a lot. | **clear** |
+| Before | Thank you so much for taking the time to test the IOS build of Project Falcon! | **block** · `term_missing` on "iOS" (case matters), `excluded` on "Falcon", `word_limit` from word 13 |
+| After | Thanks for testing the iOS build. Your notes helped a lot. | **clear** |
 
 ### 10. Invisible characters: remove what is safe, keep what matters
 
-Source: `See you to\u200bmorrow 👩‍💻`, with a zero-width space inside "tomorrow" and a zero-width joiner inside the emoji.
+Source: `Your order is ready for pick\u00adup to\u200bmorrow 👩‍🍳`, with a soft hyphen inside "pickup", a zero-width space inside "tomorrow" and a zero-width joiner inside the cook emoji.
 
 ```text
-unslop clean           → 1 removable: U+200B at bytes 10-13, actions "delete" or "space"
+unslop clean           → 2 removable: U+00AD at bytes 28-30 ("delete"),
+                         U+200B at bytes 35-38 ("delete" or "space")
                          (the emoji's U+200D is not offered: it holds the emoji together)
-unslop clean --apply   → "See you tomorrow 👩‍💻"  (only the selected bytes changed)
+unslop clean --apply   → "Your order is ready for pickup tomorrow 👩‍🍳"  (only the selected bytes changed)
+                         edits with wrong offsets are refused: "edits[0] splits a character"
 unslop check (mode clean, same edits) → clear; any other change is clean_mismatch
 ```
 
-Text that is already right stays right: *"Could you review this by Friday?"* checked against itself is **clear**, and rewriting it is treated as a defect.
+Text that is already right stays right: *"Could you send the invoice by Friday?"* checked against itself is **clear**, and rewriting it is treated as a defect.
 
 ## How it works
 
@@ -201,10 +202,10 @@ These cases are what the checker is built to catch, so they show it works, not t
 
 | Arm | Clean answers | What went wrong |
 | --- | --- | --- |
-| No skill | 5 of 8 | `[Name]` and `[Your name]` left in a "just the message" reply; "I led key parts of the rollout"; an invented "a drop of about 31%" |
-| Skill + CLI | 7 of 8 | one review the host judged harmless ("can't step away", an added clause) |
+| No skill | 5 of 8 | placeholders such as `[Name]` left in a "just the message" reply; a role inflated from "helped" to "led"; an invented percentage |
+| Skill + CLI | 7 of 8 | one review the host judged harmless (an added clause) |
 
-Both arms returned the good original ("Could you review this by Friday?") unchanged. The skill ran the CLI in 6 of 8 tasks; the other two were one-line edits it got right anyway. Some flaws in the no-skill answers are invisible to any checker: a 167-word LinkedIn post that adds claims about Persian scripts and BOMs, and an interview answer saying the tests "surfaced" the timeouts, which the notes never say. Those stay with the host and with people. This is a small pilot with one model and one run per task, so it shows the failure modes, not a ranking.
+Both arms returned a message that was already right unchanged. The skill ran the CLI in 6 of 8 tasks; the other two were one-line edits it got right anyway. Some flaws in the no-skill answers are invisible to any checker, such as a long post that adds claims the notes never made, or a cause the notes never state. Those stay with the host and with people. This is a small pilot with one model and one run per task, so it shows the failure modes, not a ranking.
 
 The earlier runs paid for themselves:
 

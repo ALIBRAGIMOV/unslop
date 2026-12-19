@@ -147,7 +147,7 @@ func TestCheckCleanModeReplays(t *testing.T) {
 func TestLexicon(t *testing.T) {
 	for verb := range strings.FieldsSeq("build create design lead launch ship write implement develop deliver own architect manage " +
 		"reduce improve increase deploy migrate fix drive spearhead scale optimize optimise grow run author maintain introduce cut " +
-		"release rewrite refactor automate help contribute assist establish invent start oversee coordinate mentor co-write") {
+		"release rewrite refactor automate help contribute assist establish invent start oversee coordinate mentor co-write organize organise") {
 		if !inSet(ownershipStems, stem(verb)) {
 			t.Errorf("stem(%q) = %q, which ownershipStems does not list", verb, stem(verb))
 		}

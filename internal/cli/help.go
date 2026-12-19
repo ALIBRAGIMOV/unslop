@@ -96,7 +96,7 @@ check request in the same mode, channel and format. Call it before writing
 when a guide would help; a routine message does not need it.
 
 Example request:
-{"version":2,"mode":"draft","channel":"message","format":"plain","source":"Can't make today's interview. Ask for 6 January."}
+{"version":2,"mode":"draft","channel":"message","format":"plain","source":"Boiler service is booked for Tuesday at 9am. Ask for Thursday after 2pm."}
 
 Fields: the check fields without "candidate".
 
