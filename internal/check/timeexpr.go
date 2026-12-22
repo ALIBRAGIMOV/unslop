@@ -186,7 +186,13 @@ func maskTimes(s string, ts []timeExpr) string {
 	}
 	b := []byte(s)
 	for _, t := range ts {
-		for i := t.span.Start; i < t.span.End; i++ {
+		end := t.span.End
+		for _, own := range []string{"'s", "’s"} { // or "one Sunday's" would leave "one s"
+			if strings.HasPrefix(s[end:], own) {
+				end += len(own)
+			}
+		}
+		for i := t.span.Start; i < end; i++ {
 			b[i] = ' '
 		}
 	}

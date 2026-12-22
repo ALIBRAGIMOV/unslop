@@ -145,7 +145,7 @@ func bindScopes(c clause, qs []quantity) {
 func shareUnits(prose string, qs []quantity) {
 	for i := 0; i+1 < len(qs); i++ {
 		a, b := &qs[i], qs[i+1]
-		if !a.open || a.spelled || b.unit == "" || b.span.Start < a.span.End {
+		if !a.open && !a.spelled || a.unit != "" || b.unit == "" || b.span.Start < a.span.End {
 			continue
 		}
 		sep := strings.TrimSpace(prose[a.span.End:b.span.Start])
@@ -155,9 +155,9 @@ func shareUnits(prose string, qs []quantity) {
 		if before := strings.TrimRight(prose[:a.span.Start], " "); strings.HasSuffix(before, "from") {
 			continue // "from 14 to 11 minutes" is a change; borrows pairs it
 		}
-		if num := parseNumber(a.literal); num != nil {
+		if a.value != nil {
 			_, factor, _ := unitOf(b.unit)
-			a.dim, a.open, a.value = b.dim, false, num.Mul(num, factor)
+			a.dim, a.open, a.value = b.dim, false, factor.Mul(factor, a.value)
 		}
 	}
 }
@@ -387,6 +387,13 @@ func unitAfter(s string, sent text.Span, j int) (string, text.Span, bool) {
 	}
 	if strings.HasPrefix(s[j:sent.End], "×") {
 		return "×", text.Span{Start: j, End: j + len("×")}, true
+	}
+	if k := j + len(s[j:sent.End]) - len(strings.TrimLeft(s[j:sent.End], " ")); k <= j+1 && k < sent.End {
+		// "32 €" is "€32", but in "from 5 $10 notes" the sign belongs to the 10.
+		sign, n := utf8.DecodeRuneInString(s[k:sent.End])
+		if _, money := lookup(currencySigns, string(sign)); money && (k+n == sent.End || !isDigit(s[k+n])) {
+			return string(sign), text.Span{Start: k, End: k + n}, true
+		}
 	}
 	if u, sp, ok := hyphenUnit(s, sent, j); ok {
 		return u, sp, true

@@ -251,8 +251,8 @@ func isMetric(w string) bool {
 	if inSet(metricWords, w) {
 		return true
 	}
-	if len(w) < 3 || w[0] != 'p' {
-		return false
+	if len(w) < 3 || w[0] != 'p' || !isDigit(w[1]) {
+		return false // "p95", but not the pump "P-3"
 	}
 	_, err := strconv.Atoi(w[1:])
 	return err == nil

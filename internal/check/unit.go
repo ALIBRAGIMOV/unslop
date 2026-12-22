@@ -24,10 +24,14 @@ func unitOf(u string) (string, *big.Rat, bool) {
 		return "percent", big.NewRat(1, 1), true
 	case "USD", "EUR", "GBP":
 		return "currency:" + u, big.NewRat(1, 1), true
-	case "dollar", "dollars":
+	case "dollar", "dollars", "$":
 		return "currency:USD", big.NewRat(1, 1), true
-	case "euro", "euros":
+	case "euro", "euros", "€":
 		return "currency:EUR", big.NewRat(1, 1), true
+	case "pound", "pounds", "£":
+		return "currency:GBP", big.NewRat(1, 1), true
+	case "yen", "¥":
+		return "currency:JPY", big.NewRat(1, 1), true
 	case "x", "X", "×", "times":
 		return "times", big.NewRat(1, 1), true // "3x faster" is "3 times faster"
 	}
@@ -42,7 +46,7 @@ func isUnit(u string) bool {
 	if _, _, bits := dataUnit(u); bits > 0 {
 		return true
 	}
-	return inSet(" % percent pct USD EUR GBP dollar dollars euro euros x X × times ", u)
+	return inSet(" % percent pct USD EUR GBP dollar dollars $ euro euros € pound pounds £ yen ¥ x X × times ", u)
 }
 
 // timeUnits gives each time unit's length in nanoseconds.

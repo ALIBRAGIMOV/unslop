@@ -19,7 +19,7 @@ type place struct {
 	clause   []string // the content words around it in its clause
 	before   []string // the content words of the sentence that its "it" points back to
 	sentence *sentence
-	reach    *sentence   // the words the value speaks for: its clause where the sentence holds two values
+	reach    *sentence   // the words the value speaks for: its clause where the sentence holds two values, if that has any
 	beside   []*sentence // the sentences around it that hold no value of this kind
 }
 
@@ -27,7 +27,12 @@ type place struct {
 func (p page) timePlaces() []place {
 	var out []place
 	for _, t := range p.times {
-		out = append(out, place{span: t.span, value: t.norm, kind: "time"})
+		kind, _, _ := strings.Cut(t.norm, ":")
+		if kind == "day" {
+			continue // "next week" and "today" hold other days, and rival none
+		}
+		kind = strings.TrimSuffix(kind, "12") // "clock12" is a clock time without am or pm
+		out = append(out, place{span: t.span, value: t.norm, kind: kind})
 	}
 	return placed(out, p.sentences)
 }
@@ -74,7 +79,9 @@ func placed(ps []place, ss []sentence) []place {
 	for i := range ps {
 		p := &ps[i]
 		p.reach = p.sentence
-		if slices.ContainsFunc(ps, func(q place) bool { return q.sentence == p.sentence && q.value != p.value }) {
+		// In "Monday, Tuesday and Friday: no nuts" a comma closes the clause
+		// before it says anything, so the whole sentence speaks for each day.
+		if len(p.clause) > 0 && slices.ContainsFunc(ps, func(q place) bool { return q.sentence == p.sentence && q.value != p.value }) {
 			p.reach = &sentence{stems: p.clause}
 		}
 	}
@@ -88,7 +95,8 @@ const maxPlaces = 256
 // misplaced reports a value the candidate gives to something the source gives
 // another value: the source has the value, but never with any of the words it
 // now stands among, and it has a rival of the same kind that belongs to them.
-func misplaced(code, hint string, notes []sentence, src, cand []place) []protocol.Finding {
+// asked are the places of the reader's message, whose values are their own.
+func misplaced(code, hint string, notes []sentence, src, cand, asked []place) []protocol.Finding {
 	uses := map[string]int{} // how often the source uses each word
 	for i := range notes {
 		for _, w := range notes[i].stems {
@@ -97,6 +105,9 @@ func misplaced(code, hint string, notes []sentence, src, cand []place) []protoco
 	}
 	var out []protocol.Finding
 	for _, p := range cand {
+		if slices.ContainsFunc(asked, func(q place) bool { return q.kind == p.kind && q.value == p.value }) {
+			continue
+		}
 		if rival := rivalOf(p, notes, src, cand, uses); rival != nil {
 			f := review(code, protocol.SideCandidate, p.span, hint)
 			f.SourceStart, f.SourceEnd = rival.sentence.span.Start, rival.sentence.span.End
@@ -121,7 +132,7 @@ func rivalOf(p place, notes []sentence, src, cand []place, uses map[string]int) 
 	top := overlap(words, own)
 	for i := range src {
 		s := &src[i]
-		if s.kind != p.kind || s.value == p.value || strings.HasPrefix(s.value, "day:") || holds(cand, s, p.sentence) {
+		if s.kind != p.kind || s.value == p.value || holds(cand, s, p.sentence) {
 			continue
 		}
 		reach, rare := s.sentence, func(w string) bool { return uses[w] == 1 && s.sentence.has(w) }

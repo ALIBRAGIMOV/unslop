@@ -132,43 +132,38 @@ Decoding is strict, and error messages name fields and offsets but never repeat 
 
 ## How well it works
 
-**The skill.** 22 made-up tasks gave a model its own working notes, full of inside names and side findings, and a question from someone who had seen none of it. All texts were scored by the same rules. The inside names, side facts and essentials of each task were listed by hand.
+The numbers below come from 16 made-up tasks that were written after the skill was finished, so it was not tuned on them. Each task gives Haiku 5.5 its own working notes, full of inside names and side findings, and a question from someone who has seen none of it. The inside names, side facts and essentials of each task were listed by hand. The tasks are not in the repository.
 
-| Average per reply | Haiku 5.5, no skill | Release 0.8 | **1.0** | Sonnet 5.5, no skill | Release 0.8 | **1.0** |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Replies | 44 | 58 | 58 | 8 | 8 | 8 |
-| Reviews by `unslop check` 1.0 | 5.6 | 0.2 | **0.2** | 2.3 | 0.5 | **0.1** |
-| Words | 210 | 113 | **113** | 184 | 97 | **100** |
-| Bullets and headings | 5.1 | 1.3 | **0.1** | 6.2 | 0 | **0** |
-| Inside names left in | 2.2 | 2.0 | **1.2** | 2.0 | 1.0 | **0.3** |
-| Side facts left in | 2.5 | 2.6 | **1.8** | 2.6 | 1.1 | **0.6** |
-| First sentence answers the question | 81% | 85% | **98%** | 7 of 8 | 7 of 8 | **8 of 8** |
-| Essentials present | 94% | 100% | **100%** | 100% | 100% | **100%** |
-| Seconds | 6 | 26 | **15** | 6 | 18 | **13** |
+**The skill.**
 
-Sonnet saw 8 of the 22 tasks, once each. The skill was tuned on these tasks, so read the table as progress between releases and not as a forecast for your own texts. The tasks are not in the repository.
+| Average per reply | No skill | Release 0.8 | **1.0** |
+| --- | ---: | ---: | ---: |
+| Replies | 16 | 48 | 48 |
+| First sentence answers the question | 88% | 79% | **98%** |
+| Inside names left in | 1.9 | 1.7 | **1.1** |
+| Side facts left in | 2.8 | 2.3 | **1.3** |
+| Essentials present | 100% | 99% | **99%** |
+| Words | 170 | 106 | **103** |
+| Bullets and headings | 4.1 | 0.2 | **0** |
+| Seconds | 6 | 22 | **16** |
 
 **Everyday requests** (`go run ./internal/devtool/hosteval -model claude-haiku-5-5`). Eight short jobs, such as rescheduling an interview or a post without a sales pitch. In the last run, all 8 answers were clean with the skill on both Haiku and Sonnet, and 4 of 8 without it. The run before gave 7 and 8 with the skill, and 4 and 3 without. Its one flag with the skill was a false alarm, now fixed: "I didn't build it" where the notes say "Team built it".
 
-**The checker.** One defect at a time was put into replies like those above, 2,425 in all, and the checker had to name it:
+**The checker.** One defect at a time was put into those replies, 1,624 in all, and the checker had to flag it:
 
 | Defect | 0.8 | **1.0** |
 | --- | ---: | ---: |
-| A number or a unit changed | 99% | **98%** |
-| Someone else's action claimed as "I" | 27% | **100%** |
-| A weekday changed | 76% | **91%** |
-| Two weekdays swapped | 16% | **80%** |
-| A name replaced | 64% | **82%** |
-| Two amounts swapped | 45% | **62%** |
-| "about" dropped | 80% | **79%** |
-| "not" added or dropped | 61% | **63%** |
-| "may" turned into "will" | 48% | **51%** |
-| A condition dropped | 36% | **36%** |
-| All 2,425 | 75% | **78%** |
+| A number or a unit changed | 97% | **98%** |
+| A weekday changed | 50% | **73%** |
+| Two weekdays swapped | 30% | **59%** |
+| Two amounts swapped | 35% | **65%** |
+| "not" added or dropped | 61% | **61%** |
+| "about" dropped | 59% | **59%** |
+| A condition dropped | 39% | **39%** |
+| "may" turned into "will" | 38% | **33%** |
+| All 1,624 | 67% | **70%** |
 
-Three rarer kinds got slightly worse: "some" turned into "all" (56% to 52%), "if" into "unless" (54% to 50%) and staging into production (94% to 89%).
-
-False alarms fell far more. On the 58 Haiku replies written with release 0.8, that release asked for 1.1 reviews per reply, and 1.0 asks for 0.2.
+So 1.0 is better at dates and swapped amounts, and no better at the rest. It asks for fewer reviews: 0.4 per reply instead of 0.7, on the 48 replies to the last 8 tasks. One rule of the checker was corrected after the first 8 tasks. Four more false alarms were fixed after the last 8, and the numbers do not count those.
 
 **Reference prose** (`go test ./acceptance -run 'Reference|Expert|Injected' -v`). Unchanged texts by Lincoln, Shakespeare and Strunk get no finding. Of Strunk's own 18 before-and-after edits, 17 are clear and one asks for review. Of 67 injected defects, 66 are caught. The one missed is a "not" added to "shall" in a sonnet.
 
@@ -178,7 +173,7 @@ False alarms fell far more. On the 58 Haiku replies written with release 0.8, th
 
 ## Limits
 
-- About one injected defect in five passes unseen. A dropped condition and a "not" in a rewritten sentence are the weakest spots. **clear** means that no rule found a problem, so read an important text yourself.
+- About three injected defects in ten pass unseen. A dropped condition, a "may" that became "will" and a "not" in a rewritten sentence are the weakest spots. **clear** means that no rule found a problem, so read an important text yourself.
 - The program cannot judge a cause ("after" becoming "because"), a missing essential, or whether the logic holds.
 - A sentence counts as added when most of its content words, and at least five, are not in the notes. A short invented detail inside a faithful sentence passes, and a free paraphrase asks for review.
 - The cues are English. In other languages only the locks, links, code, units and invisible characters are checked.
