@@ -81,6 +81,7 @@ type Request struct {
 	Channel   Channel
 	Format    Format
 	Source    string
+	Ask       string // "" when absent: the reader's own message that the text answers
 	Candidate string
 	Keep      []string
 	Terms     []string
@@ -98,6 +99,7 @@ type wireRequest struct {
 	Channel   *Channel    `json:"channel"`
 	Format    *Format     `json:"format"`
 	Source    *string     `json:"source"`
+	Ask       *string     `json:"ask"`
 	Candidate *string     `json:"candidate"`
 	Keep      []string    `json:"keep"`
 	Terms     []string    `json:"terms"`
@@ -116,7 +118,7 @@ type wireEdit struct {
 
 // RequestFields lists every member name a request or edit may use.
 func RequestFields() []string {
-	return []string{"version", "mode", "channel", "format", "source", "candidate",
+	return []string{"version", "mode", "channel", "format", "source", "ask", "candidate",
 		"keep", "terms", "exclude", "max_words", "edits", "footer",
 		"start", "end", "before", "after"}
 }
@@ -162,6 +164,9 @@ func (w wireRequest) request() (Request, error) {
 	r := Request{
 		Mode: *w.Mode, Channel: *w.Channel, Format: *w.Format, Source: *w.Source,
 		Keep: w.Keep, Terms: w.Terms, Exclude: w.Exclude,
+	}
+	if w.Ask != nil {
+		r.Ask = *w.Ask
 	}
 	if w.Candidate != nil {
 		r.Candidate = *w.Candidate
@@ -215,6 +220,8 @@ func (r Request) validateShape(op Op, w wireRequest) error {
 		return fmt.Errorf("field \"candidate\" is required by check")
 	case op != OpCheck && w.Candidate != nil:
 		return fmt.Errorf("field \"candidate\" is only accepted by check")
+	case w.Ask != nil && clean:
+		return fmt.Errorf("field \"ask\" is not accepted in mode clean")
 	case hasEdits && !clean:
 		return fmt.Errorf("field \"edits\" is only accepted in mode clean")
 	case w.Footer != nil && !clean:
@@ -230,6 +237,11 @@ func (r Request) validateShape(op Op, w wireRequest) error {
 func (r Request) validateText(w wireRequest) error {
 	if err := field("source", r.Source); err != nil {
 		return err
+	}
+	if w.Ask != nil {
+		if err := field("ask", r.Ask); err != nil {
+			return err
+		}
 	}
 	if w.Candidate != nil {
 		if err := field("candidate", r.Candidate); err != nil {

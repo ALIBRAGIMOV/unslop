@@ -21,17 +21,13 @@ import (
 const minAdded = 5
 
 // added reports candidate sentences whose content is mostly absent from the
-// source, and names the source never mentions.
-func added(source string, srcFold text.Folded, src, cand []sentence, candProse string) []protocol.Finding {
-	if source == candProse {
-		return nil // an unchanged text adds nothing
-	}
+// source sentences, and names that names does not hold.
+func added(names nameIndex, src, cand []sentence, candProse string) []protocol.Finding {
 	var out []protocol.Finding
 	var known []string // every source content stem, sorted; built on first use
-	names := nameIndex{source: source, fold: srcFold}
 	for i := range cand {
 		c := &cand[i]
-		if len(c.content) >= minAdded {
+		if len(c.content) >= minAdded && 2*c.linked < len(c.stems) {
 			if known == nil {
 				known = sourceStems(src)
 			}
@@ -120,12 +116,16 @@ type nameIndex struct {
 // added reports the names in c that the source never mentions. A line in
 // title case, such as a heading, holds no names.
 func (x *nameIndex) added(c *sentence, candProse string) []protocol.Finding {
+	if n, ok := opener(c); ok && !x.has(n.Text) {
+		return []protocol.Finding{*review("name_added", protocol.SideCandidate, n.Span,
+			"This name is not in the source. Keep it only if the source supports it.")}
+	}
 	if len(c.names) == 0 || (len(c.names) > 1 && c.lower == 0 && !strings.ContainsAny(candProse[c.span.End-1:c.span.End], ".!?")) {
 		return nil
 	}
 	var out []protocol.Finding
 	for _, n := range c.names {
-		if x.has(n.Text) {
+		if head, _, _ := strings.Cut(normWord(n.Text), "-"); inSet(commonNames, head) || x.has(n.Text) {
 			continue
 		}
 		if k := len(out) - 1; k >= 0 && strings.TrimSpace(candProse[out[k].End:n.Span.Start]) == "" {
@@ -136,6 +136,17 @@ func (x *nameIndex) added(c *sentence, candProse string) []protocol.Finding {
 			"This name is not in the source. Keep it only if the source supports it."))
 	}
 	return out
+}
+
+// opener returns the first word of c when it is a person's name, which only
+// the verb after it can show: "Marcus joined late", but "Snapshots rose".
+func opener(c *sentence) (text.Token, bool) {
+	words := c.clause
+	if !inSet(personalVerbs, words.word(1)) || inSet(peopleWords, words.word(0)) || !isContent(words.word(0)) {
+		return text.Token{}, false
+	}
+	first := words.toks[0]
+	return first, isName(first.Text) && english(first.Text)
 }
 
 // has looks a name up once. Past maxNames different names it answers yes:

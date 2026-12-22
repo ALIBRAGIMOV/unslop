@@ -20,11 +20,15 @@ const checkHelp = `Usage: unslop check [--offset N] < request.json
 Compares "candidate" with the immutable "source" and returns located findings.
 It compares who did what, amounts and units, dates and times, negation,
 conditions, qualifiers, the strength of a claim, quotations, recipients,
-links, code and the locks below. It reviews what the candidate adds: a name
-the source never gives, and a sentence whose content is mostly not in the
-source. Notes, which never change the status, mark
-what the candidate adds that is hard to follow: a stock phrase, a chain of
-labels such as "plan -> draft -> check", and a third caveat.
+links, code and the locks below, and whether a date or an amount now belongs
+to something else. It reviews what the candidate adds: a name the source never
+gives, and a sentence whose content is mostly not in the source.
+
+Notes never change the status. They mark an amount the text worked out itself
+(quantity_derived) and what is hard to follow: a stock phrase, a chain of
+labels such as "plan -> draft -> check", a third caveat. With "ask", they also
+mark a yes-or-no question that the first sentence leaves open (answer_late)
+and names the reader never used (name_unknown).
 
 Example request:
 {"version":2,"mode":"edit","channel":"technical","format":"plain","source":"Upload 5 MB.","candidate":"Upload 5 MB."}
@@ -36,6 +40,8 @@ Fields:
   format     plain or markdown (required)
   source     the notes or original text, at most 64 KiB (required)
   candidate  the text you intend to deliver, at most 64 KiB (required)
+  ask        the reader's message that the text answers, at most 64 KiB; what
+             they said themselves then counts as known
   keep       substrings that must survive, case-sensitive
   terms      whole terms that must survive exactly; "Go" never matches "Google"
   exclude    substrings that must not appear, case-insensitive
@@ -43,8 +49,9 @@ Fields:
   edits      mode clean only: the edits clean --apply accepted
 
 Each finding has code, level (note, review or block), side (source or
-candidate), start and end (half-open UTF-8 byte offsets into that side) and
-a hint. A response holds at most 24 findings; when "truncated" is true, run
+candidate), start and end (half-open UTF-8 byte offsets into that side), text
+(the passage there, shortened when long) and a hint. source_text, when present,
+is the source passage that the candidate was compared with. A response holds at most 24 findings; when "truncated" is true, run
 again with --offset 24, --offset 48 and so on.
 
 Exit codes:

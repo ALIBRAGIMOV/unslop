@@ -1,9 +1,9 @@
 package check
 
 import (
+	"maps"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/ALIBRAGIMOV/unslop/internal/protocol"
@@ -14,263 +14,34 @@ import (
 // common (Jaccard) before their cues are compared.
 const minOverlap = 0.5
 
-// sentence holds the cues that can change meaning while every content word
-// stays: negation, conditions, qualifiers, certainty, strength, scope and
-// recipients.
-type sentence struct {
-	span      text.Span
-	content   map[string]bool
-	neg       int      // negation words
-	conds     []string // condition words, sorted, unique
-	order     []string // "after" or "before", which only count when swapped
-	quals     []string // qualifier words, sorted, unique
-	hedged    bool
-	strong    []string // stems of words that raise a claim's strength
-	scope     []string // environment, metric and quantifier words, sorted, with repeats
-	recips    []text.Token
-	names     []text.Token // capitalised content words inside a clause
-	lower     int          // content words after the first that are not capitalised
-	ask       bool         // the sentence is a question
-	whole     []string     // every scope word in the whole text, with repeats
-	strongAll []string     // every strong stem in the whole text
-}
+// minShare is how close a source sentence must come to the best match of its
+// candidate sentence for the two to be compared.
+const minShare = 0.7
 
-// sentences reads every sentence of prose. Words inside the skip spans,
-// such as link labels, are never taken for recipients.
-func sentences(prose string, skip []text.Span) []sentence {
-	var out []sentence
-	var all, strong []string
-	for _, sp := range text.Sentences(prose) {
-		s := readSentence(prose, sp, skip)
-		all = append(all, s.scope...)
-		strong = append(strong, s.strong...)
-		out = append(out, s)
-	}
-	slices.Sort(all)
-	for i := range out {
-		out[i].whole, out[i].strongAll = all, strong
-	}
-	return out
-}
-
-func readSentence(prose string, sp text.Span, skip []text.Span) sentence {
-	toks := text.Tokens(prose, sp)
-	s := sentence{span: sp, content: map[string]bool{}, recips: recipients(prose, toks, skip)}
-	s.ask = strings.HasSuffix(strings.TrimRight(prose[sp.Start:sp.End], "\"')]’”*_ "), "?")
-	for i, t := range toks {
-		w := normWord(t.Text)
-		switch {
-		case inSet(negators, w) && !answerParticle(prose, toks, i):
-			s.neg++
-		case (w == "after" || w == "before") && !beforeNumber(toks, i):
-			s.order = append(s.order, w)
-		case conditional(toks, i, w):
-			s.conds = append(s.conds, w)
-		case inSet(hedgeWords, w) && t.Text != "May":
-			s.hedged = true
-		case inSet(qualifierWords, w) && !beforeNumber(toks, i):
-			s.quals = append(s.quals, w)
-		case inSet(envWords, w) || inSet(quantifierWords, w) || metricAt(toks, i):
-			s.scope = append(s.scope, w)
-		case isContent(w):
-			s.readContent(toks, i, w)
-			switch {
-			case i == 0 || isRecipient(s.recips, t):
-			case properNoun(prose, toks, i):
-				s.names = append(s.names, t)
-			case !isName(t.Text):
-				s.lower++
-			}
-		}
-	}
-	s.conds, s.order, s.quals = unique(s.conds), unique(s.order), unique(s.quals)
-	slices.Sort(s.scope)
-	return s
-}
-
-// readContent files a content word by its stem, which is computed once: an
-// evidence verb hedges the sentence, a strong word raises its claim, and
-// any other word is content for alignment.
-func (s *sentence) readContent(toks []text.Token, i int, w string) {
-	st := stem(w)
-	switch {
-	case evidential(toks, i, st):
-		s.hedged = true
-	case inSet(strongStems, st):
-		s.strong = append(s.strong, st)
-	case !isRecipient(s.recips, toks[i]) && !inSet(conditionWords, w) && !inSet(qualifierWords, w):
-		s.content[st] = true
-	}
-}
-
-// metricAt reports a metric word at token i. "Mean" after a subject or an
-// auxiliary is the verb, as in "what I mean".
-func metricAt(toks []text.Token, i int) bool {
-	w := normWord(toks[i].Text)
-	if !isMetric(w) {
-		return false
-	}
-	return w != "mean" || i == 0 || !inSet(meanSubjects, normWord(toks[i-1].Text))
-}
-
-// conditional reports a word that sets a condition. "What if" opens a
-// suggestion, and "after 2 s" belongs to its amount.
-func conditional(toks []text.Token, i int, w string) bool {
-	if !inSet(conditionWords, w) || w == "after" || w == "before" || beforeNumber(toks, i) {
-		return false
-	}
-	return w != "if" || i == 0 || normWord(toks[i-1].Text) != "what"
-}
-
-// evidential reports a verb, given by its stem, that marks its claim as
-// inferred, as in "the data suggests" or "it appears that". After a person the same verb is a
-// proposal ("I suggest Tuesday"), and "the dialog appears" is literal.
-func evidential(toks []text.Token, i int, st string) bool {
-	if i == 0 || !inSet(evidenceStems, st) {
-		return false
-	}
-	if st == "appear" {
-		return normWord(toks[i-1].Text) == "it" || i+1 < len(toks) && inSet(" to that ", normWord(toks[i+1].Text))
-	}
-	for k := i - 1; k >= 0 && k >= i-2; k-- {
-		if inSet(proposers, normWord(toks[k].Text)) {
-			return false
-		}
-	}
-	return true
-}
-
-func unique(words []string) []string {
-	slices.Sort(words)
-	return slices.Compact(words)
-}
-
-// answerParticle reports a leading "No," that answers a question rather
-// than negating the clause: "No, the team built it."
-func answerParticle(prose string, toks []text.Token, i int) bool {
-	return i == 0 && strings.HasPrefix(prose[toks[0].Span.End:], ",")
-}
-
-func isContent(w string) bool {
-	if inSet(stopWords, w) || inSet(timeWords, w) {
-		return false
-	}
-	if _, ok := numberWord(w); ok {
-		return false
-	}
-	if _, _, ok := unitOf(w); ok {
-		return false
-	}
-	r, _ := utf8.DecodeRuneInString(w)
-	return !unicode.IsDigit(r)
-}
-
-// beforeNumber reports a word that belongs to the amount after it, as in
-// "about 40%" or "after 2 s"; compareQuantities checks those.
-func beforeNumber(toks []text.Token, i int) bool {
-	for k := i + 1; k < len(toks) && k <= i+2; k++ {
-		w := normWord(toks[k].Text)
-		r, _ := utf8.DecodeRuneInString(w)
-		if _, ok := numberWord(w); ok || unicode.IsDigit(r) {
-			return true
-		}
-	}
-	return false
-}
-
-// recipients finds the names a message is addressed to: after "to" or "cc",
-// and after a greeting such as "Hi" or "Dear". A capitalised word followed
-// by an ordinary word, as in "to Go service", is a modifier, not a name.
-func recipients(prose string, toks []text.Token, skip []text.Span) []text.Token {
-	var out []text.Token
-	for i := 0; i+1 < len(toks); i++ {
-		if !inSet(recipientPreps, normWord(toks[i].Text)) {
-			continue
-		}
-		j := i + 1
-		for j < len(toks) && isName(toks[j].Text) && !bracketed(prose, toks[j].Span) && !inSpans(skip, toks[j].Span) &&
-			(j == i+1 || strings.TrimSpace(prose[toks[j-1].Span.End:toks[j].Span.Start]) == "") {
-			j++
-		}
-		if j == i+1 || (j < len(toks) && isContent(normWord(toks[j].Text)) && !isName(toks[j].Text)) {
-			continue
-		}
-		sp := text.Span{Start: toks[i+1].Span.Start, End: toks[j-1].Span.End}
-		out = append(out, text.Token{Text: prose[sp.Start:sp.End], Span: sp})
-		i = j - 1
-	}
-	return out
-}
-
-// bracketed reports a word that opens a template slot such as [Name].
-func bracketed(prose string, sp text.Span) bool {
-	return sp.Start > 0 && strings.ContainsRune("[<{", rune(prose[sp.Start-1]))
-}
-
-func inSpans(spans []text.Span, sp text.Span) bool {
-	for _, s := range spans {
-		if s.Overlaps(sp) {
-			return true
-		}
-	}
-	return false
-}
-
-func isName(tok string) bool {
-	r, _ := utf8.DecodeRuneInString(tok)
-	return unicode.IsUpper(r) && tok != "I" && !inSet(timeWords, normWord(tok))
-}
-
-func isRecipient(recips []text.Token, t text.Token) bool {
-	for _, r := range recips {
-		if r.Span.Contains(t.Span) {
-			return true
-		}
-	}
-	return false
-}
-
-// cue is one meaning cue. added compares the candidate sentence with every
-// source sentence merged into it, so a cue that came along from a merged
-// sentence is not new; merged always holds at least the sentence being
-// compared. removed compares one source sentence with it.
+// cue is one meaning cue. diff compares the source sentence s with the
+// candidate sentence c and returns the cue words c gained and lost. A gained
+// word counts only against every source sentence merged into c, so a cue that
+// came along from a merged sentence is not new; merged always holds s.
 type cue struct {
-	code    string
-	hint    string
-	added   func(c sentence, merged []*sentence) bool
-	removed func(s, c sentence) bool
-	locate  func(s, c sentence) text.Span
+	code   string
+	hint   string
+	diff   func(s, c *sentence, merged []*sentence) (gained, lost []string)
+	locate func(s, c *sentence) text.Span
 }
 
 func cues() []cue {
-	whole := func(_, c sentence) text.Span { return c.span }
+	whole := func(_, c *sentence) text.Span { return c.span }
 	return []cue{
-		{"polarity_changed", "A negation was added or removed (not, no, never, nor), so this sentence may now say the opposite of its source.",
-			func(c sentence, merged []*sentence) bool {
-				return c.neg > sum(merged, func(m *sentence) int { return m.neg })
-			},
-			func(s, c sentence) bool { return s.neg > c.neg }, whole},
-		{"condition_changed", "The condition on this sentence changed or moved (if, unless, when, once, until, after, before).",
-			func(c sentence, merged []*sentence) bool {
-				return newWord(c.conds, merged, func(m *sentence) []string { return m.conds })
-			},
-			func(s, c sentence) bool { return missing(s.conds, c.conds) || swapped(s.order, c.order) }, whole},
-		{"qualifier_changed", "A qualifier or the certainty changed (only, partly, planned, may). Keep the source's strength.",
-			func(c sentence, merged []*sentence) bool {
-				return newWord(c.quals, merged, func(m *sentence) []string { return m.quals })
-			},
-			func(s, c sentence) bool { return missing(s.quals, c.quals) || s.hedged && !c.hedged }, whole},
-		{"qualifier_changed", "The claim is stronger than in the source (suggests became proves, said became warned, or an added \"significantly\"). Keep the source's strength.",
-			func(c sentence, merged []*sentence) bool { return missing(c.strong, merged[0].strongAll) },
-			func(_, _ sentence) bool { return false }, whole},
-		{"scope_changed", "The environment or extent changed (staging, production, all, some, p95).",
-			scopeAdded, scopeRemoved, whole},
-		{"recipient_changed", "The person or team this is addressed to changed.",
-			func(c sentence, merged []*sentence) bool {
-				return newWord(names(c.recips), merged, func(m *sentence) []string { return names(m.recips) })
-			},
-			func(s, c sentence) bool { return missing(names(s.recips), names(c.recips)) },
-			func(s, c sentence) text.Span {
+		{"polarity_changed", "A negation was added or removed, so this may now say the opposite of its source.", polarity, whole},
+		{"condition_changed", "The condition on this sentence changed or moved.", condition, whole},
+		{"qualifier_changed", "A qualifier or the certainty changed. Keep the source's strength.", certainty, whole},
+		{"qualifier_changed", "The claim is stronger than in the source. Keep the source's strength.",
+			func(_, c *sentence, merged []*sentence) ([]string, []string) {
+				return missing(c.strong, merged[0].strongAll), nil
+			}, whole},
+		{"scope_changed", "The environment or extent changed.", scope, whole},
+		{"recipient_changed", "The person or team this is addressed to changed.", addressee,
+			func(s, c *sentence) text.Span {
 				for _, r := range c.recips {
 					if !slices.Contains(names(s.recips), r.Text) {
 						return r.Span
@@ -281,29 +52,195 @@ func cues() []cue {
 	}
 }
 
-// scopeAdded reports a scope word the candidate sentence uses more often
-// than all its merged source sentences together: staging becoming
-// production, or most becoming a second few. A word the whole source has
-// as often only moved in from another sentence.
-func scopeAdded(c sentence, merged []*sentence) bool {
-	for _, w := range c.scope {
-		if count(c.scope, w) > sum(merged, func(m *sentence) int { return count(m.scope, w) }) &&
-			count(c.whole, w) > count(merged[0].whole, w) {
-			return true
+// polarity reports a sentence with more negations than all its merged source
+// sentences together, or with fewer than the source sentence it answers to,
+// when what was negated is on both sides. "Instead of" and "rather than" also
+// deny what follows them, so one that came or went makes up for a "not".
+func polarity(s, c *sentence, merged []*sentence) (gained, lost []string) {
+	had, now := s.denials(), c.denials()
+	contrasts := len(c.negs) - len(now)
+	var before []mark
+	for _, m := range merged {
+		for _, n := range m.negs {
+			// "We should have asked" denies that anyone did, and answers "without
+			// asking", but not "we should not have asked".
+			if !slices.Contains(c.modals, n.word) {
+				before = append(before, n)
+			}
 		}
 	}
-	return false
+	denied := sum(merged, func(m *sentence) int { return len(m.denials()) })
+	switch {
+	case len(now) > denied+max(0, len(before)-denied-contrasts):
+		for _, n := range unpaired(now, before) {
+			if slices.ContainsFunc(merged, func(m *sentence) bool { return m.covers(n) && !m.creditsOther(n) }) {
+				gained = append(gained, n.word)
+			}
+		}
+	case len(had) > len(now)+max(0, contrasts-(len(s.negs)-len(had))):
+		for _, n := range unpaired(had, c.negs) {
+			if (c.covers(n) || c.elided) && !excused(c, n) && !c.denies(n) {
+				lost = append(lost, n.word)
+			}
+		}
+	}
+	return gained, lost
 }
 
-// scopeRemoved reports a scope word the candidate sentence lost, unless it
-// only moved to a neighbouring sentence when the writer split a sentence.
-func scopeRemoved(s, c sentence) bool {
-	for _, w := range s.scope {
-		if count(c.scope, w) < count(s.scope, w) && count(c.whole, w) < count(s.whole, w) {
-			return true
+// unpaired returns the negations in ns that deny something no negation in
+// others does. Each of others answers for one at most.
+func unpaired(ns, others []mark) []mark {
+	used := make([]bool, len(others))
+	return slices.DeleteFunc(slices.Clone(ns), func(n mark) bool {
+		for i, o := range others {
+			if !used[i] && n.about(o) {
+				used[i] = true
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// excused reports a denial that c answers without reversing it: "not tested"
+// becoming the next step "Test it" or "Get it tested", or "I did not lead it, Nadia did"
+// becoming "Nadia led it".
+func excused(c *sentence, n mark) bool {
+	return n.done && (n.in(c.todo) && !n.in(c.stated) || slices.Contains(c.todo, "get")) || c.creditsOther(n)
+}
+
+// creditsOther reports that s says someone else did what the writer denies
+// doing: "the team built it" bears out "I didn't build it".
+func (s *sentence) creditsOther(n mark) bool { return n.self && n.in(s.byOther) }
+
+// condition reports a condition the sentence gained or lost, and "after"
+// becoming "before" or the reverse. Adding or dropping either of those two is
+// usually a rewrite of "then", so only a swap counts. "Any outage over 30
+// minutes" keeps the condition of "when an outage is over 30 minutes".
+func condition(s, c *sentence, merged []*sentence) (gained, lost []string) {
+	for _, m := range fresh(c.conds, merged, func(m *sentence) []mark { return m.conds }) {
+		if m.word == "until" && c.framed || slices.ContainsFunc(*c.posed, m.about) {
+			continue // "Until it is back, take the stairs" says when, and the reader asked "if it rains"
+		}
+		if m.word != "if" || len(m.focus) == 0 || !restates(s, m) {
+			gained = append(gained, m.word)
 		}
 	}
-	return false
+	for _, m := range s.conds {
+		if m.vague && !c.covers(m) {
+			continue // what held "until then" is gone too
+		}
+		if !slices.Contains(words(c.conds), m.word) && !answersQuestion(c, m) && !m.about(mark{focus: c.general}) {
+			lost = append(lost, m.word)
+		}
+	}
+	if len(s.order) == 1 && len(c.order) == 1 && s.order[0] != c.order[0] && !c.has("wait") { // "wait 5 s before you retry"
+		gained, lost = append(gained, c.order[0]), append(lost, s.order[0])
+	}
+	return gained, lost
+}
+
+// restates reports that s already holds all a new condition is about: "only
+// with energy" against "only if you have energy".
+func restates(s *sentence, m mark) bool {
+	return !slices.ContainsFunc(m.focus, func(w string) bool { return !s.has(w) })
+}
+
+// answersQuestion reports that the condition moved into the question in front
+// of c: "If time is short, skip part 1" and "Short of time? Skip part 1."
+func answersQuestion(c *sentence, m mark) bool {
+	return len(c.asked) > 0 && slices.ContainsFunc(m.focus, func(w string) bool {
+		return slices.ContainsFunc(c.asked, func(q string) bool { return sameWord(q, w) })
+	})
+}
+
+// certainty reports a qualifier gained or lost, and a claim whose every hedge
+// is gone. A qualifier that another candidate sentence puts on the same word
+// only moved.
+func certainty(s, c *sentence, merged []*sentence) (gained, lost []string) {
+	for _, m := range fresh(c.quals, merged, func(m *sentence) []mark { return m.quals }) {
+		if slices.ContainsFunc(merged, func(s *sentence) bool { return s.covers(m) }) {
+			gained = append(gained, m.word)
+		}
+	}
+	for _, m := range s.quals {
+		if m.word == "mostly" && slices.Contains(words(c.scope), "most") {
+			continue // "mostly soil" and "most of it soil"
+		}
+		if !slices.Contains(words(c.quals), m.word) && c.covers(m) && !slices.ContainsFunc(*c.allQuals, func(q mark) bool { return q.word == m.word && q.about(m) }) {
+			lost = append(lost, m.word)
+		}
+	}
+	if len(c.hedges) > 0 || c.soft {
+		return gained, lost
+	}
+	for _, m := range s.hedges {
+		if c.covers(m) && (!inSet(" should would ", m.word) || !m.in(c.todo)) {
+			lost = append(lost, m.word)
+		}
+	}
+	return gained, lost
+}
+
+// scope reports a scope word the candidate sentence uses more often than all
+// its merged source sentences together: most becoming a second few. A word
+// the whole source has as often only moved in from another sentence. It also
+// reports a word the sentence lost, unless it only moved to a neighbouring
+// sentence when the writer split one. One environment replacing another
+// counts wherever else the source names it: staging becoming production. So
+// does one quantifier replacing another, whatever noun follows it.
+func scope(s, c *sentence, merged []*sentence) (gained, lost []string) {
+	cw, sw := words(c.scope), words(s.scope)
+	gone := func(set string) bool {
+		return slices.ContainsFunc(sw, func(w string) bool { return inSet(set, w) && !slices.Contains(cw, w) })
+	}
+	swapped, recounted := gone(envWords), gone(quantifierWords)
+	for _, m := range c.scope {
+		w := m.word
+		if m.word == "all" && restates(s, mark{focus: m.focus}) && slices.ContainsFunc(m.focus, func(w string) bool { return slices.Contains(s.definite, w) }) {
+			continue // "the verdicts are real" already means all of them
+		}
+		if count(cw, w) <= sum(merged, func(m *sentence) int { return count(words(m.scope), w) }) ||
+			!slices.ContainsFunc(merged, func(s *sentence) bool { return s.covers(m) }) && (!recounted || !inSet(quantifierWords, w)) {
+			continue
+		}
+		had := count(merged[0].whole, w)
+		if inSet(envWords, w) && (swapped || had == 0) || !inSet(envWords, w) && count(c.whole, w) > had {
+			gained = append(gained, w)
+		}
+	}
+	for _, m := range s.scope {
+		w := m.word
+		if count(cw, w) < count(sw, w) && c.covers(m) && (len(s.numbers) == 0 || len(c.numbers) == 0 || !inSet(quantifierWords, w)) &&
+			(count(c.whole, w) < count(s.whole, w) || len(gained) > 0) {
+			lost = append(lost, w)
+		}
+	}
+	return withNoun(c.scope, gained, lost), withNoun(s.scope, lost, gained)
+}
+
+// withNoun drops from changed a quantifier that stands alone, as in "each
+// one" or "all is well", unless another word took its place: "some passed"
+// becoming "all passed".
+func withNoun(marks []mark, changed, other []string) []string {
+	if len(other) > 0 {
+		return changed
+	}
+	return slices.DeleteFunc(changed, func(w string) bool {
+		return inSet(quantifierWords, w) && !slices.ContainsFunc(marks, func(m mark) bool { return m.word == w && len(m.focus) > 0 })
+	})
+}
+
+// addressee compares whom something is sent or said to. A greeting is judged
+// by newRecipients alone, because notes often hold the message being
+// answered, and its greeting names the writer.
+func addressee(s, c *sentence, merged []*sentence) (gained, lost []string) {
+	for _, n := range names(c.recips) {
+		if !slices.ContainsFunc(merged, func(m *sentence) bool { return slices.Contains(names(m.recips), n) }) {
+			gained = append(gained, n)
+		}
+	}
+	return gained, missing(names(s.recips), names(c.recips))
 }
 
 func sum(ss []*sentence, f func(*sentence) int) int {
@@ -314,30 +251,26 @@ func sum(ss []*sentence, f func(*sentence) int) int {
 	return n
 }
 
-// newWord reports a word in have that no merged sentence has.
-func newWord(have []string, merged []*sentence, words func(*sentence) []string) bool {
-	for _, w := range have {
-		if !slices.ContainsFunc(merged, func(m *sentence) bool { return slices.Contains(words(m), w) }) {
-			return true
+// fresh returns the marks in have whose word no merged sentence has.
+func fresh(have []mark, merged []*sentence, marks func(*sentence) []mark) []mark {
+	var out []mark
+	for _, h := range have {
+		if !slices.ContainsFunc(merged, func(m *sentence) bool { return slices.Contains(words(marks(m)), h.word) }) {
+			out = append(out, h)
 		}
 	}
-	return false
+	return out
 }
 
-// missing reports a word of want that got lacks.
-func missing(want, got []string) bool {
+// missing returns the words of want that got lacks.
+func missing(want, got []string) []string {
+	var out []string
 	for _, w := range want {
 		if !slices.Contains(got, w) {
-			return true
+			out = append(out, w)
 		}
 	}
-	return false
-}
-
-// swapped reports "after" becoming "before" or the reverse. Adding or
-// dropping either is usually a rewrite of "then", so only a swap counts.
-func swapped(src, cand []string) bool {
-	return len(src) > 0 && len(cand) > 0 && missing(src, cand)
+	return out
 }
 
 func count(bag []string, w string) int {
@@ -370,6 +303,8 @@ func compareSentences(mode protocol.Mode, src, cand []sentence) []protocol.Findi
 		}
 	}
 	best := make([][]int, len(src))
+	overlap := make([]float64, len(src))
+	closest := make([]float64, len(cand)) // each candidate sentence's best overlap
 	merged := make([][]*sentence, len(cand))
 	shared := make([]int, len(cand))
 	var touched []int // reused: each source sentence only reads it
@@ -385,23 +320,32 @@ func compareSentences(mode protocol.Mode, src, cand []sentence) []protocol.Findi
 			}
 		}
 		slices.Sort(touched)
-		best[si] = bestMatches(*s, cand, shared, touched)
+		best[si], overlap[si] = bestMatches(s, cand, shared, touched)
 		for _, i := range touched {
 			shared[i] = 0
 		}
 		for _, ci := range best[si] {
 			merged[ci] = append(merged[ci], s)
+			closest[ci] = max(closest[ci], overlap[si])
 		}
 	}
 	var out []protocol.Finding
-	for si, s := range src {
+	for si := range src {
+		s := &src[si]
+		if len(best[si]) > 0 && overlap[si] < minShare*closest[best[si][0]] && !cand[best[si][0]].hasAll(slices.Collect(maps.Keys(s.content))) {
+			continue // that candidate sentence renders another source sentence
+		}
 		if len(best[si]) == 0 || mode == protocol.ModeDraft && s.ask && !cand[best[si][0]].ask {
 			continue // in a draft, a statement that answers a question in the notes owes nothing to its wording
 		}
 		for _, k := range cues() {
-			if allDiffer(k, s, cand, merged, best[si]) {
-				out = append(out, *review(k.code, protocol.SideCandidate, k.locate(s, cand[best[si][0]]), k.hint))
+			gained, lost, ok := allDiffer(k, s, cand, merged, best[si])
+			if !ok {
+				continue
 			}
+			f := review(k.code, protocol.SideCandidate, k.locate(s, &cand[best[si][0]]), k.hint+changedWords(gained, lost))
+			f.SourceStart, f.SourceEnd = s.span.Start, s.span.End
+			out = append(out, *f)
 		}
 	}
 	return out
@@ -414,12 +358,17 @@ func compareSentences(mode protocol.Mode, src, cand []sentence) []protocol.Findi
 // sentence of two words or more that went whole into a longer candidate
 // sentence matches it too: "The cache has no size limit." is part of "Most
 // memory is in the cache, and the cache has no size limit."
-func bestMatches(s sentence, cand []sentence, shared, touched []int) []int {
+//
+// A condition is not needed for the match, or dropping it would hide itself:
+// "Old logs can go after 30 days to save space" answers to "Old logs can go
+// after 30 days if legal agrees".
+func bestMatches(s *sentence, cand []sentence, shared, touched []int) ([]int, float64) {
 	top := 0.0
 	var best []int
+	core := s.core()
 	for _, i := range touched {
 		o := float64(shared[i]) / float64(len(s.content)+len(cand[i].content)-shared[i])
-		absorbed := shared[i] >= 2 && shared[i] == len(s.content)
+		absorbed := shared[i] >= 2 && (shared[i] == len(s.content) || len(core) >= 2 && cand[i].hasAll(core))
 		if o < minOverlap && (o < 1.0/3 || shared[i] < len(cand[i].content)) && !absorbed {
 			continue
 		}
@@ -430,16 +379,35 @@ func bestMatches(s sentence, cand []sentence, shared, touched []int) []int {
 			best = append(best, i)
 		}
 	}
-	return best
+	return best, top
 }
 
-func allDiffer(k cue, s sentence, cand []sentence, merged [][]*sentence, best []int) bool {
-	for _, ci := range best {
-		if !k.added(cand[ci], merged[ci]) && !k.removed(s, cand[ci]) {
-			return false
+// allDiffer returns what the cue finds against the first of the equally good
+// matches, and whether every one of them disagrees with the source.
+func allDiffer(k cue, s *sentence, cand []sentence, merged [][]*sentence, best []int) (gained, lost []string, ok bool) {
+	for i, ci := range best {
+		g, l := k.diff(s, &cand[ci], merged[ci])
+		if len(g)+len(l) == 0 {
+			return nil, nil, false
+		}
+		if i == 0 {
+			gained, lost = g, l
 		}
 	}
-	return true
+	return gained, lost, true
+}
+
+// changedWords names the cue words behind a finding, so the host does not
+// have to search two sentences for the difference.
+func changedWords(gained, lost []string) string {
+	var out string
+	if g := unique(slices.Clone(gained)); len(g) > 0 {
+		out += " Added: " + strings.Join(g, ", ") + "."
+	}
+	if l := unique(slices.Clone(lost)); len(l) > 0 {
+		out += " Missing: " + strings.Join(l, ", ") + "."
+	}
+	return out
 }
 
 // wordIn reports whether source holds w as a whole word, in the same case.
@@ -465,7 +433,7 @@ func wordIn(source, w string) bool {
 func newRecipients(source string, cand []sentence) []protocol.Finding {
 	var out []protocol.Finding
 	for _, c := range cand {
-		for _, r := range c.recips {
+		for _, r := range slices.Concat(c.recips, c.hailed) {
 			if !wordIn(source, r.Text) {
 				out = append(out, *review("recipient_changed", protocol.SideCandidate, r.Span,
 					"This name is not in the source. Check who the message is for."))

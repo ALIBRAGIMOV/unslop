@@ -6,11 +6,20 @@ import (
 	"unicode/utf8"
 )
 
+// Break is the byte Parse writes into Prose, over markup, where a list item or
+// another block starts: "- first" and "- second" are two sentences even when
+// neither has a capital or a period.
+const Break = '\v'
+
+func isBlank(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == Break }
+
 // Sentences splits s into trimmed sentence spans. A sentence ends at a
 // semicolon; at '.', '!' or '?' followed by space, a closing quote or
 // bracket, or the end of the text; and at a line break, unless the next line
-// continues the sentence in lower case, as hard-wrapped prose does. A
-// period inside "1.5" or "go.mod" does not end one.
+// continues the sentence in lower case, as hard-wrapped prose does. The bar
+// between two table cells and Break, which marks the start of a Markdown
+// block, always end one. A period inside "1.5" or "go.mod" does not, nor does
+// the one in "Mr. Petrov".
 func Sentences(s string) []Span {
 	var out []Span
 	start := 0
@@ -29,12 +38,20 @@ func Sentences(s string) []Span {
 		case ';':
 			emit(i + 1)
 			start = i + 1
+		case Break:
+			emit(i)
+			start = i + 1
+		case '|':
+			if (i == 0 || isBlank(s[i-1])) && (i+1 == len(s) || isBlank(s[i+1])) {
+				emit(i)
+				start = i + 1
+			}
 		case '.', '!', '?':
 			end := i + 1
 			for end < len(s) && strings.IndexByte(`"')]’”`, s[end]) >= 0 {
 				end++
 			}
-			if end == len(s) || isSpaceAt(s, end) {
+			if end == len(s) || isSpaceAt(s, end) && (c != '.' || !abbreviates(s, i)) {
 				emit(end)
 				start = end
 				i = end - 1
@@ -43,6 +60,33 @@ func Sentences(s string) []Span {
 	}
 	emit(len(s))
 	return out
+}
+
+// shortForms end in a period that does not end a sentence. Those in
+// numberedForms do so only before a number: "No. 7", but "The answer is no."
+const (
+	shortForms    = " mr mrs ms dr prof st vs e.g i.e fig pos approx incl dept tel ext "
+	numberedForms = " no nos vol p pp ch sec art item "
+)
+
+// abbreviates reports that the period at s[i] ends a short form: "Mr. Petrov".
+func abbreviates(s string, i int) bool {
+	start := i
+	for start > 0 && !isBlank(s[start-1]) && s[start-1] != '(' {
+		start--
+	}
+	if i == start || i-start > 6 {
+		return false
+	}
+	if s[start:i] == "ms" {
+		return false // "180 ms." is a time; the title is "Ms."
+	}
+	w := " " + strings.ToLower(s[start:i]) + " "
+	if strings.Contains(shortForms, w) {
+		return true
+	}
+	next := strings.TrimLeft(s[i+1:], " ")
+	return strings.Contains(numberedForms, w) && next != "" && next[0] >= '0' && next[0] <= '9'
 }
 
 // continues reports whether the next line goes on with the same sentence.
@@ -85,7 +129,7 @@ type Token struct {
 // digits and underscores; an apostrophe or hyphen between two such runes
 // stays inside it, so "don't", "today’s" and "co-wrote" are single words.
 func Tokens(s string, sp Span) []Token {
-	var out []Token
+	out := make([]Token, 0, (sp.End-sp.Start)/5+1) // English words average five letters with the space
 	start := -1
 	for i := sp.Start; i < sp.End; {
 		r, n := utf8.DecodeRuneInString(s[i:sp.End])

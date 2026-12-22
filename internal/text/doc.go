@@ -13,8 +13,8 @@ import (
 // Doc is a parsed source or candidate. Prose has the same length as the
 // original: bytes that are not editable prose (markup, code, link
 // destinations, raw HTML, bare URLs and e-mail addresses) are replaced by
-// spaces, and line breaks are kept, so every offset found in Prose is an
-// offset in the original.
+// spaces, or by Break in front of a block, and line breaks are kept, so every
+// offset found in Prose is an offset in the original.
 type Doc struct {
 	Prose string
 	Code  []Item // inline code spans and code blocks (Markdown only)
@@ -114,6 +114,7 @@ func blank(b []byte, sp Span) {
 type markdownDoc struct {
 	src    string
 	keep   []bool // bytes that are prose
+	blocks []int  // where the text of each block starts
 	cursor int    // end of the last located node, for address lookups
 	doc    Doc
 }
@@ -127,6 +128,11 @@ func parseMarkdown(s string) Doc {
 	for i, k := range m.keep {
 		if !k {
 			blank(prose, Span{i, i + 1})
+		}
+	}
+	for _, at := range m.blocks {
+		if at > 0 && !m.keep[at-1] && prose[at-1] == ' ' {
+			prose[at-1] = Break
 		}
 	}
 	m.doc.Prose = string(prose)
@@ -145,12 +151,23 @@ func (m *markdownDoc) walk(n ast.Node) {
 // visit records n and reports whether its children are prose to visit.
 func (m *markdownDoc) visit(n ast.Node) bool {
 	switch n := n.(type) {
+	case *ast.Paragraph, *ast.TextBlock, *ast.Heading:
+		if n.Lines().Len() > 0 {
+			m.blocks = append(m.blocks, n.Lines().At(0).Start)
+		}
 	case *ast.Text:
 		m.keepSpan(Span{n.Segment.Start, n.Segment.Stop})
 	case *ast.CodeSpan:
 		m.addCode(textSpan(n))
 		return false
-	case *ast.FencedCodeBlock, *ast.CodeBlock:
+	case *ast.FencedCodeBlock:
+		if sp := linesSpan(n.Lines()); proseFence(string(n.Language([]byte(m.src))), m.src[sp.Start:sp.End]) {
+			m.keepSpan(sp)
+		} else {
+			m.addCode(sp)
+		}
+		return false
+	case *ast.CodeBlock:
 		m.addCode(linesSpan(n.Lines()))
 		return false
 	case *ast.HTMLBlock:
@@ -174,6 +191,32 @@ func (m *markdownDoc) visit(n ast.Node) bool {
 	}
 	return true
 }
+
+// proseFence reports a fenced block that holds a message and not code: hosts
+// often fence a text so the user can copy it, and its facts need the same
+// check as any other. It must have no language, or a text one, read as
+// sentences, and hold almost nothing but words.
+func proseFence(lang, s string) bool {
+	switch strings.ToLower(lang) {
+	case "", "text", "txt", "markdown", "md", "email", "plain", "plaintext":
+	default:
+		return false
+	}
+	words, odd, ended := len(strings.Fields(s)), 0, false
+	for i, r := range s {
+		switch {
+		case strings.ContainsRune("{}<>=|\\$;~^`_/*+", r):
+			odd++
+		case strings.ContainsRune(".!?", r) && (i+1 == len(s) || isBlank(s[i+1])):
+			ended = true
+		}
+	}
+	return ended && words >= minProseWords && odd*minProseWords <= words
+}
+
+// minProseWords is the length from which a fenced block can be a message, and
+// the number of words it needs for each sign that belongs to code.
+const minProseWords = 12
 
 func (m *markdownDoc) keepSpan(sp Span) {
 	for i := sp.Start; i < sp.End && i < len(m.keep); i++ {

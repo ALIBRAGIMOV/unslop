@@ -33,6 +33,8 @@ func TestCommandsAndExitCodes(t *testing.T) {
 		{"unknown", []string{"rewrite"}, "", 3, ""},
 		{"clear", []string{"check"}, strings.Replace(check, "%s", "Meet Friday.", 1), 0, `"status":"clear"`},
 		{"review", []string{"check"}, strings.Replace(check, "%s", "Meet Monday.", 1), 1, `"status":"review"`},
+		{"passages", []string{"check"}, strings.Replace(check, "%s", "Meet Monday.", 1), 1, `"text":"Monday"`},
+		{"ask", []string{"check"}, `{"version":2,"mode":"draft","channel":"message","format":"plain","source":"Two tests shared a folder. The fix is in.","ask":"Can I merge?","candidate":"Two tests shared a folder. The fix is in."}`, 0, `"code":"answer_late"`},
 		{"block", []string{"check"}, strings.Replace(check, `"%s"}`, `"Meet Friday.","max_words":1}`, 1), 2, `"status":"block"`},
 		{"error", []string{"check"}, `{}`, 3, `"status":"error"`},
 		{"stray argument", []string{"check", "text"}, "", 3, "unexpected argument"},

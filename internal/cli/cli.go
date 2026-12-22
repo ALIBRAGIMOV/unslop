@@ -23,7 +23,7 @@ import (
 )
 
 // release is this build's version. The wire protocol is protocol.Version.
-const release = "0.8.0"
+const release = "1.0.0"
 
 const exitError = 3
 
@@ -147,6 +147,7 @@ func (c cli) check(args []string) int {
 	}
 	findings := check.Check(r)
 	page, truncated := protocol.Page(findings, *offset)
+	protocol.Quote(page, r.Source, r.Candidate)
 	status := protocol.StatusOf(findings)
 	return c.respond(protocol.CheckResponse{
 		Version: protocol.Version, Status: status, Channel: r.Channel, Words: len(text.WordStarts(r.Candidate)),

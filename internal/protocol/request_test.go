@@ -15,6 +15,7 @@ func TestDecodeAcceptsValidRequests(t *testing.T) {
 	}{
 		"check":    {validCheck, OpCheck},
 		"locks":    {`{"version":2,"mode":"draft","channel":"interview","format":"markdown","source":"I use Go and C++.","candidate":"x","keep":["C++"],"terms":["Go"],"exclude":["Rust"],"max_words":5}`, OpCheck},
+		"ask":      {`{"version":2,"mode":"draft","channel":"message","format":"plain","source":"It is ready.","ask":"Is it ready?","candidate":"Yes, it is ready."}`, OpCheck},
 		"brief":    {`{"version":2,"mode":"summary","channel":"linkedin","format":"plain","source":"Notes."}`, OpBrief},
 		"preview":  {`{"version":2,"mode":"clean","channel":"message","format":"plain","source":"a\u200bb","footer":"Sent from my phone"}`, OpPreview},
 		"apply":    {`{"version":2,"mode":"clean","channel":"message","format":"plain","source":"a\u200bb","edits":[{"start":1,"end":4,"before":"\u200b","after":""}]}`, OpApply},
@@ -38,6 +39,13 @@ func TestDecodeFields(t *testing.T) {
 	if r.Mode != want.Mode || r.Channel != want.Channel || r.Format != want.Format || r.Source != want.Source ||
 		len(r.Edits) != 1 || r.Edits[0] != want.Edits[0] || r.Footer != want.Footer || r.MaxWords != want.MaxWords || r.Keep[0] != "a" {
 		t.Errorf("Decode = %+v, want %+v", r, want)
+	}
+}
+
+func TestDecodeAsk(t *testing.T) {
+	r, err := Decode([]byte(`{"version":2,"mode":"draft","channel":"message","format":"plain","source":"It is ready.","ask":"Is it ready?","candidate":"Yes."}`), OpCheck)
+	if err != nil || r.Ask != "Is it ready?" {
+		t.Errorf("Decode = ask %q, error %v, want the reader's question", r.Ask, err)
 	}
 }
 
@@ -70,6 +78,8 @@ func TestDecodeRejects(t *testing.T) {
 		"blank source":       {`{"version":2,"mode":"edit","channel":"message","format":"plain","source":" \n","candidate":"x"}`, OpCheck, "\"source\" is blank"},
 		"blank candidate":    {`{` + base + `,"candidate":"  "}`, OpCheck, "\"candidate\" is blank"},
 		"no candidate":       {`{` + base + `}`, OpCheck, "required by check"},
+		"blank ask":          {`{` + base + `,"candidate":"x","ask":" "}`, OpCheck, "\"ask\" is blank"},
+		"ask in clean mode":  {`{"version":2,"mode":"clean","channel":"message","format":"plain","source":"x","ask":"y"}`, OpPreview, "\"ask\" is not accepted in mode clean"},
 		"brief candidate":    {`{` + base + `,"candidate":"x"}`, OpBrief, "only accepted by check"},
 		"edits outside":      {`{` + base + `,"candidate":"x","edits":[]}`, OpCheck, "only accepted in mode clean"},
 		"footer outside":     {`{` + base + `,"candidate":"x","footer":"End"}`, OpCheck, "only accepted in mode clean"},
@@ -104,6 +114,7 @@ func TestDecodeLimits(t *testing.T) {
 	big := strings.Repeat("a", MaxField+1)
 	cases := map[string]string{
 		"source too long":   `{"version":2,"mode":"edit","channel":"message","format":"plain","source":"` + big + `","candidate":"x"}`,
+		"ask too long":      `{"version":2,"mode":"edit","channel":"message","format":"plain","source":"a","candidate":"a","ask":"` + big + `"}`,
 		"too many locks":    `{"version":2,"mode":"edit","channel":"message","format":"plain","source":"a","candidate":"a","exclude":[` + strings.TrimSuffix(strings.Repeat(`"z",`, MaxConstraints+1), ",") + `]}`,
 		"lock too long":     `{"version":2,"mode":"edit","channel":"message","format":"plain","source":"a","candidate":"a","exclude":["` + strings.Repeat("z", MaxConstraint+1) + `"]}`,
 		"footer too long":   `{"version":2,"mode":"clean","channel":"message","format":"plain","source":"a","footer":"` + strings.Repeat("z", MaxConstraint+1) + `"}`,
@@ -130,6 +141,7 @@ func TestErrorsNeverContainUserText(t *testing.T) {
 	inputs := []string{
 		`{"version":2,"mode":"edit","channel":"message","format":"plain","source":"` + secret + `","candidate":"x","keep":["` + secret + `x"]}`,
 		`{"version":2,"mode":"edit","channel":"message","format":"plain","source":"` + secret + ` \ud800","candidate":"x"}`,
+		`{"version":2,"mode":"clean","channel":"message","format":"plain","source":"x","ask":"` + secret + `"}`,
 		`{"version":2,"mode":"edit","channel":"message","format":"plain","source":3,"candidate":"` + secret + `"}`,
 		`{"version":2,"mode":"edit","channel":"` + secret + `","format":"plain","source":"x","candidate":"x"}`,
 		`{"version":2,"mode":"edit","channel":"message","format":"plain","source":"x","candidate":"x"}` + secret,

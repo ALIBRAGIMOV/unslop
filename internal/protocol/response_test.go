@@ -2,7 +2,9 @@ package protocol
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestStatusOfAndExit(t *testing.T) {
@@ -73,5 +75,31 @@ func TestPage(t *testing.T) {
 		if page == nil {
 			t.Errorf("Page(30, %d) = nil, want an empty slice so JSON shows []", c.offset)
 		}
+	}
+}
+
+func TestQuote(t *testing.T) {
+	source, candidate := "Some tests failed.", "All tests failed."
+	fs := []Finding{
+		{Side: SideCandidate, Start: 0, End: len(candidate), SourceStart: 0, SourceEnd: len(source)},
+		{Side: SideSource, Start: 5, End: 10},
+	}
+	Quote(fs, source, candidate)
+	if fs[0].Text != candidate || fs[0].SourceText != source {
+		t.Errorf("Quote = %q against %q, want both whole sentences", fs[0].Text, fs[0].SourceText)
+	}
+	if fs[1].Text != "tests" || fs[1].SourceText != "" {
+		t.Errorf("Quote of a source finding = %q against %q, want \"tests\" alone", fs[1].Text, fs[1].SourceText)
+	}
+}
+
+func TestQuoteShortensLongPassages(t *testing.T) {
+	// Three-byte characters, so a cut at a fixed byte would split one.
+	long := "Start " + strings.Repeat("語", 200) + " end"
+	fs := []Finding{{Side: SideCandidate, End: len(long)}}
+	Quote(fs, "", long)
+	got := fs[0].Text
+	if len(got) > maxQuote+len(" … ") || !utf8.ValidString(got) || !strings.HasPrefix(got, "Start ") || !strings.HasSuffix(got, " end") {
+		t.Errorf("Quote = %d bytes %q, want the start and the end within %d bytes", len(got), got, maxQuote)
 	}
 }

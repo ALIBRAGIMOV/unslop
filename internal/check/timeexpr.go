@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,8 +53,9 @@ func findTimes(s string) []timeExpr {
 		}
 	}
 	var out []timeExpr
+	masked := s
 	add := func(re *regexp.Regexp, group int, norm func([]string) string) {
-		masked := maskTimes(s, out)
+		found := len(out)
 		for _, m := range re.FindAllStringSubmatchIndex(masked, -1) {
 			sp := text.Span{Start: m[2*group], End: m[1]}
 			if overlapsTime(out, sp) {
@@ -63,16 +65,47 @@ func findTimes(s string) []timeExpr {
 				out = append(out, timeExpr{span: sp, norm: n})
 			}
 		}
+		if len(out) > found {
+			masked = maskTimes(s, out)
+		}
 	}
-	add(isoDate, 0, func(g []string) string { return date(g[1], g[2], g[3]) })
-	add(dayMonth, 0, func(g []string) string { return date(g[3], monthNumber(g[2]), g[1]) })
-	add(monthDay, 0, func(g []string) string { return date(g[3], monthNumber(g[1]), g[2]) })
-	add(clock, 0, func(g []string) string { return clockTime(g[1], g[2], g[3]) })
-	add(clockHour, 0, func(g []string) string { return clockTime(g[1], "00", g[2]) })
+	// Most texts lack a month, a colon or a weekday, and need not be searched
+	// for a pattern that holds one.
+	digit, month := strings.ContainsAny(s, "0123456789"), hasMonth(s)
+	if digit {
+		add(isoDate, 0, func(g []string) string { return date(g[1], g[2], g[3]) })
+	}
+	if digit && month {
+		add(dayMonth, 0, func(g []string) string { return date(g[3], monthNumber(g[2]), g[1]) })
+		add(monthDay, 0, func(g []string) string { return date(g[3], monthNumber(g[1]), g[2]) })
+	}
+	if digit && strings.Contains(s, ":") {
+		add(clock, 0, func(g []string) string { return clockTime(g[1], g[2], g[3]) })
+	}
+	if digit {
+		add(clockHour, 0, func(g []string) string { return clockTime(g[1], "00", g[2]) })
+	}
 	add(dayWord, 0, func(g []string) string { return relative(g[1]) })
-	add(weekday, 0, func(g []string) string { return "weekday:" + strings.ToLower(g[1]) })
-	add(monthAlone, 1, func(g []string) string { return "month:" + strings.TrimSuffix(monthNumber(g[1])+"-"+g[2], "-") })
+	if strings.Contains(s, "day") {
+		add(weekday, 0, func(g []string) string { return "weekday:" + strings.ToLower(g[1]) })
+	}
+	if month {
+		add(monthAlone, 1, func(g []string) string { return "month:" + strings.TrimSuffix(monthNumber(g[1])+"-"+g[2], "-") })
+	}
 	return out
+}
+
+// hasMonth reports the first three letters of a month's name anywhere in s.
+func hasMonth(s string) bool {
+	for i := 0; i+3 <= len(s); i++ {
+		if s[i] < 'A' || s[i] > 'S' {
+			continue
+		}
+		if inSet(" Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec ", s[i:i+3]) {
+			return true
+		}
+	}
+	return false
 }
 
 func submatches(s string, m []int) []string {
@@ -148,6 +181,9 @@ func relative(phrase string) string {
 // maskTimes blanks the bytes of each time expression so their digits are
 // not read again as amounts.
 func maskTimes(s string, ts []timeExpr) string {
+	if len(ts) == 0 {
+		return s
+	}
 	b := []byte(s)
 	for _, t := range ts {
 		for i := t.span.Start; i < t.span.End; i++ {
@@ -155,4 +191,35 @@ func maskTimes(s string, ts []timeExpr) string {
 		}
 	}
 	return string(b)
+}
+
+// spans returns the lengths in seconds between neighbouring clock times, both
+// ways around midnight, so "42 minutes" follows from "23:10 to 23:52".
+func spans(ts []timeExpr) []int64 {
+	const day = 24 * 60
+	var clocks []timeExpr
+	for _, t := range ts {
+		if strings.HasPrefix(t.norm, "clock") {
+			clocks = append(clocks, t)
+		}
+	}
+	slices.SortFunc(clocks, func(a, b timeExpr) int { return a.span.Start - b.span.Start })
+	var out []int64
+	for i := 1; i < len(clocks); i++ {
+		d := (minuteOf(clocks[i].norm) - minuteOf(clocks[i-1].norm) + day) % day
+		out = append(out, d*60, (day-d)*60)
+	}
+	return out
+}
+
+// minuteOf reads the minute of the day from a normalised clock time.
+func minuteOf(norm string) int64 {
+	_, rest, _ := strings.Cut(norm, ":")
+	hour, minute, _ := strings.Cut(rest, ":")
+	h, errH := strconv.ParseInt(hour, 10, 64)
+	m, errM := strconv.ParseInt(minute, 10, 64)
+	if errH != nil || errM != nil {
+		return 0
+	}
+	return h*60 + m
 }

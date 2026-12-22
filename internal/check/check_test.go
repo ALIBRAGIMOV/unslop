@@ -162,7 +162,7 @@ func TestCheckFaithfulRewrites(t *testing.T) {
 		{"direction flipped with a borrowed unit", "It went from 14 to 11 minutes.", "It went from 11 minutes to 14 minutes.",
 			[]string{"qualifier_changed:c:11 minutes", "qualifier_changed:c:14 minutes"}},
 		{"borrowed unit, lost qualifier", "It dropped from about 14 to 11 minutes.", "It dropped from 14 minutes to 11 minutes.",
-			[]string{"quantity_missing:s:14", "quantity_changed:c:14 minutes"}},
+			[]string{"qualifier_changed:c:14 minutes"}},
 		{"unit said once", "It dropped from 14 to 11 minutes.", "It dropped from 14 minutes to 11 minutes.", nil},
 		{"unit from the sentence before", "Exporting a 2 GB file used to take 14 minutes. Now it takes 11.",
 			"Exporting a 2 GB file now takes 11 minutes, down from 14.", nil},
@@ -266,8 +266,7 @@ func TestCheckQuotes(t *testing.T) {
 		{"short label", "Mark the ticket as done.", `Set the status to "in review".`, protocol.ModeDraft, nil},
 		{"a line to say", "I wrote the tests. Team built it.", `"The team built it. I wrote the tests for it."`, protocol.ModeDraft, nil},
 		{"a curly line to say", "I wrote the tests. Team built it.", "“The team built it. I wrote the tests for it.”\n", protocol.ModeDraft, nil},
-		{"a quotation with a frame", "I wrote the tests. Team built it.", `My answer: "The team built it. I wrote the tests for it."`, protocol.ModeDraft,
-			[]string{"quote_changed:c:The team built it. I wrote the tests for it."}},
+		{"a framed line to say quotes nobody", "I wrote the tests. Team built it.", `My answer: "The team built it. I wrote the tests for it."`, protocol.ModeDraft, nil},
 	}
 	for _, c := range cases {
 		r := request(c.mode, c.src, c.cand)
@@ -485,7 +484,11 @@ func FuzzCheckOffsets(f *testing.F) {
 		if markdown {
 			r.Format = protocol.FormatMarkdown
 		}
+		if len(src)%2 == 0 { // also try a draft that answers a message
+			r.Mode, r.Ask = protocol.ModeDraft, strings.ToValidUTF8(src[:len(src)/2], "")
+		}
 		first := Check(r)
+		protocol.Quote(first, src, cand)
 		for _, f := range first {
 			txt := cand
 			if f.Side == protocol.SideSource {
@@ -494,7 +497,7 @@ func FuzzCheckOffsets(f *testing.F) {
 			if f.Start < 0 || f.Start > f.End || f.End > len(txt) {
 				t.Fatalf("finding %s has range [%d,%d) outside %d bytes", f.Code, f.Start, f.End, len(txt))
 			}
-			if !utf8.ValidString(txt[f.Start:f.End]) {
+			if !utf8.ValidString(txt[f.Start:f.End]) || !utf8.ValidString(f.Text) || !utf8.ValidString(f.SourceText) {
 				t.Fatalf("finding %s splits a character", f.Code)
 			}
 		}

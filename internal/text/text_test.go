@@ -105,6 +105,61 @@ func TestSentences(t *testing.T) {
 	}
 }
 
+func TestSentencesKeepShortForms(t *testing.T) {
+	cases := []struct {
+		s    string
+		want []string
+	}{
+		{"Mr. Petrov called. He asked.", []string{"Mr. Petrov called.", "He asked."}},
+		{"Take fruit, e.g. pears. Wash it.", []string{"Take fruit, e.g. pears.", "Wash it."}},
+		{"See No. 7 today. The answer is no. We wait.", []string{"See No. 7 today.", "The answer is no.", "We wait."}},
+		{"It took 180 ms. Ms. Lee timed it.", []string{"It took 180 ms.", "Ms. Lee timed it."}},
+		{"| Day | Price |", []string{"Day", "Price"}},
+		{"a|b holds", []string{"a|b holds"}},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, sp := range Sentences(c.s) {
+			got = append(got, c.s[sp.Start:sp.End])
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("Sentences(%q) = %q, want %q", c.s, got, c.want)
+		}
+	}
+}
+
+// A list item is its own sentence even without a capital or a period.
+func TestMarkdownBlocksEndSentences(t *testing.T) {
+	d := Parse("Open today:\n\n- boiler room, not checked\n- roof, checked\n\n## Next steps\n\ncall Ana", true)
+	var got []string
+	for _, sp := range Sentences(d.Prose) {
+		got = append(got, d.Prose[sp.Start:sp.End])
+	}
+	if want := []string{"Open today:", "boiler room, not checked", "roof, checked", "Next steps", "call Ana"}; !slices.Equal(got, want) {
+		t.Errorf("Sentences = %q, want %q", got, want)
+	}
+}
+
+func TestParseFences(t *testing.T) {
+	letter := "Hi Lena, could we move the visit to Friday at 14:00? The leak is under the sink.\n"
+	cases := []struct {
+		name, lang, body string
+		prose            bool
+	}{
+		{"a message", "", letter, true},
+		{"a message marked as text", "text", letter, true},
+		{"a language", "sh", letter, false},
+		{"too short to tell", "", "Hi Lena, see you.\n", false},
+		{"output", "", "total=12 failed=0 path=/tmp/a skipped=3 and the run is done with {ok: true} in it. Yes.\n", false},
+	}
+	for _, c := range cases {
+		d := Parse("Here it is:\n\n```"+c.lang+"\n"+c.body+"```\n", true)
+		if got := len(d.Code) == 0 && strings.Contains(d.Prose, strings.TrimSpace(c.body)); got != c.prose {
+			t.Errorf("%s: read as prose = %v, want %v", c.name, got, c.prose)
+		}
+	}
+}
+
 func TestTokens(t *testing.T) {
 	s := "I don't think today’s co-op build—failed -x"
 	var got []string

@@ -1,7 +1,7 @@
 {
   "name": "unslop",
-  "description": "Writes and rewrites messages, posts and updates, then checks the final text against your notes with the local unslop CLI.",
-  "version": "0.8.0",
+  "description": "Writes messages, replies, posts and updates that the reader follows the first time, then checks the final text against your notes with the local unslop CLI.",
+  "version": "1.0.0",
   "author": {
     "name": "ALIBRAGIMOV",
     "url": "https://github.com/ALIBRAGIMOV"

@@ -3,6 +3,7 @@ package protocol
 import (
 	"cmp"
 	"slices"
+	"unicode/utf8"
 )
 
 // PageSize is how many findings one response carries.
@@ -68,17 +69,59 @@ type Action struct {
 }
 
 // Finding is one located observation. Start and End are a half-open UTF-8
-// byte range in the decoded field that Side names.
+// byte range in the decoded field that Side names. Text repeats the passage
+// they locate, because a host reads words better than it counts bytes, and
+// SourceText the source passage it was compared with, when there is one.
 type Finding struct {
-	Code      string   `json:"code"`
-	Level     Level    `json:"level"`
-	Side      Side     `json:"side"`
-	Start     int      `json:"start"`
-	End       int      `json:"end"`
-	Hint      string   `json:"hint"`
-	Codepoint string   `json:"codepoint,omitzero"`
-	Reason    string   `json:"reason,omitzero"`
-	Actions   []Action `json:"actions,omitzero"`
+	Code       string   `json:"code"`
+	Level      Level    `json:"level"`
+	Side       Side     `json:"side"`
+	Start      int      `json:"start"`
+	End        int      `json:"end"`
+	Text       string   `json:"text,omitzero"`
+	SourceText string   `json:"source_text,omitzero"`
+	Hint       string   `json:"hint"`
+	Codepoint  string   `json:"codepoint,omitzero"`
+	Reason     string   `json:"reason,omitzero"`
+	Actions    []Action `json:"actions,omitzero"`
+
+	// SourceStart and SourceEnd locate the source passage a candidate
+	// finding was compared with; both are zero when there is none.
+	SourceStart, SourceEnd int `json:"-"`
+}
+
+// maxQuote bounds a repeated passage: enough to recognise it by.
+const maxQuote = 160
+
+// Quote fills in the passages that fs locate in source and candidate.
+func Quote(fs []Finding, source, candidate string) {
+	for i := range fs {
+		f := &fs[i]
+		s := candidate
+		if f.Side == SideSource {
+			s = source
+		}
+		f.Text = shorten(s[f.Start:f.End])
+		if f.SourceEnd > f.SourceStart {
+			f.SourceText = shorten(source[f.SourceStart:f.SourceEnd])
+		}
+	}
+}
+
+// shorten keeps the start and the end of a long passage.
+func shorten(s string) string {
+	if len(s) <= maxQuote {
+		return s
+	}
+	const half = maxQuote/2 - 2
+	head, tail := half, len(s)-half
+	for !utf8.RuneStart(s[head]) {
+		head--
+	}
+	for !utf8.RuneStart(s[tail]) {
+		tail++
+	}
+	return s[:head] + " … " + s[tail:]
 }
 
 // StatusOf reports the strongest level across all findings. Notes never
